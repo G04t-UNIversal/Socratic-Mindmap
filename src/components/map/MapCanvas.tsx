@@ -217,7 +217,7 @@ function Inner({ sessionId }: { sessionId: string }) {
         position: { x: n.x, y: n.y },
         origin: [0.5, 0.5] as [number, number],
         selected: n.id === selectedId,
-        style: highlight && !highlight.has(n.id) ? { opacity: 0.28 } : undefined,
+        style: { opacity: highlight && !highlight.has(n.id) ? 0.28 : 1 },
         data: {
           node: n,
           childCount: session.nodes.filter((c) => c.parentId === n.id).length,
