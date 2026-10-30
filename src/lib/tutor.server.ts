@@ -3,7 +3,7 @@ import { streamText, Output, NoObjectGeneratedError, APICallError } from "ai";
 import { z } from "zod";
 import type { TutorInput, TutorResult } from "./tutor-types";
 
-const MODEL = "openai/gpt-6.1-sol";
+const MODEL = "openai/gpt-6-luna";
 const BASE = "https://ai.gateway.lovable.dev/v1";
 
 const visual = z.object({
