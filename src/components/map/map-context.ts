@@ -12,6 +12,7 @@ export interface MapActions {
   accept: (id: string) => void;
   askAbout: (id: string) => void;
   answer: (text: string) => void;
+  explain: () => void;
   dismiss: () => void;
 }
 
