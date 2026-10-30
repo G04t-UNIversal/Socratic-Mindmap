@@ -323,7 +323,7 @@ function Inner({ sessionId }: { sessionId: string }) {
         </div>
 
         {/* Legend */}
-        <div className="absolute bottom-5 right-5 hidden gap-3 rounded-full border bg-card/80 px-4 py-1.5 text-xs text-muted-foreground backdrop-blur md:flex">
+        <div className={cn("absolute bottom-5 right-5 hidden gap-3 rounded-full border bg-card/80 px-4 py-1.5 text-xs text-muted-foreground backdrop-blur", !panelNode && "md:flex")}>
           <Legend c="bg-muted-foreground/40" t="unexplored" />
           <Legend c="bg-primary" t="in progress" />
           <Legend c="bg-sage" t="understood" />
