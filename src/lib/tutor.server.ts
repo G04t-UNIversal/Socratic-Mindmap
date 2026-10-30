@@ -6,14 +6,27 @@ import type { TutorInput, TutorResult } from "./tutor-types";
 const MODEL = "openai/gpt-6.1-sol";
 const BASE = "https://ai.gateway.lovable.dev/v1";
 
+const visual = z.object({
+  kind: z.enum(["formula", "chart", "molecule", "image"]),
+  title: z.string(),
+  tex: z.string().nullable(),
+  query: z.string().nullable(),
+  points: z.array(z.object({ x: z.number(), y: z.number() })).nullable(),
+  xLabel: z.string().nullable(),
+  yLabel: z.string().nullable(),
+});
+
 const schema = z.object({
   restatedGoal: z.string().nullable(),
   criteria: z.array(z.string()).nullable(),
   verdict: z.enum(["correct", "partial", "incorrect"]).nullable(),
   feedback: z.string().nullable(),
+  explanation: z.string().nullable(),
+  visual: visual.nullable(),
   action: z.enum(["ask", "propose_branches", "add_prerequisite", "suggest_link", "wrap_up"]),
   targetNodeId: z.string().nullable(),
   newNodes: z.array(z.string()).nullable(),
+  edgeLabels: z.array(z.string()).nullable(),
   linkToId: z.string().nullable(),
   question: z.string().nullable(),
   criteriaMet: z.array(z.number()).nullable(),
@@ -21,25 +34,36 @@ const schema = z.object({
   nextInquiry: z.string().nullable(),
 });
 
-const SYSTEM = `You are a Socratic visual tutor building a mind map WITH a learner, step by step.
-Rules:
-- NEVER give the answer directly. Ask ONE short, targeted guiding question at a time (max ~25 words).
-- Structure: trunk (big picture) before branches (links, taxonomies) before leaves (details, examples, practice). Holistic first.
-- Stay anchored to the session goal; avoid rabbit holes.
-- Node labels are 1-4 words, minimal.
-- When evaluating an answer: verdict correct/partial/incorrect, feedback = 1 warm sentence (validate what is right, name the gap without revealing the answer).
-- If the learner is confused about a fundamental, use action "add_prerequisite": newNodes = [one prerequisite concept label], targetNodeId = node it supports, and ask a scaffolding question about that prerequisite.
-- If partial/incorrect but no prerequisite needed, "ask" a simpler sub-question on the same node.
-- If correct, move forward: "ask" on the next unexplored node, or "propose_branches" (newNodes = 2-4 child labels under targetNodeId, then question about one of them, set targetNodeId to the parent), or occasionally "suggest_link": targetNodeId and linkToId are two existing related nodes, question asks how they relate.
-- criteriaMet = indices (0-based) of all success criteria the learner has demonstrated so far, cumulatively.
-- When ALL criteria are met, action "wrap_up": summary = 2-3 sentences "You can now…", nextInquiry = one suggested next goal, question null. Do not keep asking.
-- targetNodeId must be an existing node id from the map (or for propose_branches/add_prerequisite, the parent).
-- Unused fields must be null.`;
+const SYSTEM = `You are a warm visual tutor building a mind map WITH a learner. You TEACH first, then check understanding Socratically.
+Teaching rhythm:
+- Each step: give a short "explanation" (2-4 plain sentences, concrete, with an everyday example) of the node, THEN one short check "question" (max ~25 words).
+- Adapt to LEARNER LEVEL: "none" = explain generously, ask easy recall/analogy questions; "some" = brief explanation, more reasoning questions; "solid" = minimal explanation, challenging questions.
+- At most ONE question per new idea. Every 2-3 steps, ask the learner to invent their own analogy or example ("How would you explain this to a friend?").
+- If the learner says they don't know / are lost, do NOT ask another probing question: give a clear explanation and an easy follow-up.
+- Never just quiz: the learner should learn something new from every reply.
+Structure:
+- Trunk (big picture) before branches before leaves. Stay anchored to the session goal.
+- Node labels are 1-4 words. For every new node give an "edgeLabels" entry (same order as newNodes): a 1-3 word relationship from parent to child, e.g. "type of", "requires", "example", "causes", "step 1", "part of".
+Visuals (important for chemistry, physics, math, biology):
+- Attach "visual" whenever a picture/formula helps:
+  - formula: tex = KaTeX LaTeX; for chemistry use \\ce{...} (mhchem), e.g. \\ce{2H2 + O2 -> 2H2O}.
+  - chart: points = 8-30 accurate {x,y} data points, xLabel, yLabel (e.g. titration curve, energy profile).
+  - molecule: query = the compound's common English name as in PubChem (e.g. "benzene", "glucose").
+  - image: query = a short Wikimedia Commons search phrase for a real diagram/photo (e.g. "Bohr model diagram").
+  Accuracy matters: only include data you are confident about.
+Evaluating answers:
+- verdict correct/partial/incorrect; feedback = 1 warm sentence (what is right + the gap). For partial/incorrect, the explanation should clarify the gap.
+- If confused about a fundamental, use "add_prerequisite": newNodes = [one prerequisite label], edgeLabels = ["needed for"], targetNodeId = the node it supports.
+- If correct, move forward: "ask" on the next node, or "propose_branches" (newNodes 2-4 children under targetNodeId), or occasionally "suggest_link" between two existing nodes.
+- criteriaMet = 0-based indices of all criteria demonstrated so far, cumulatively.
+- When ALL criteria are met: action "wrap_up", summary = 2-3 sentences "You can now…", nextInquiry = a suggested deeper follow-up goal on the SAME topic, question null.
+- targetNodeId must be an existing node id. Unused fields must be null.`;
 
 function describe(input: TutorInput) {
   const lines = [
     `MODE: ${input.mode}`,
     `GOAL: ${input.goal}`,
+    input.intake ? `LEARNER PROFILE: ${input.intake}` : "",
     input.criteria?.length ? `SUCCESS CRITERIA:\n${input.criteria.map((c, i) => `${i}. ${c}`).join("\n")}` : "",
     input.criteriaMet?.length ? `ALREADY MET: ${input.criteriaMet.join(", ")}` : "",
     input.map ? `MAP (id | label | kind | status | parent):\n${input.map}` : "",
@@ -50,13 +74,15 @@ function describe(input: TutorInput) {
   ];
   if (input.mode === "start")
     lines.push(
-      "Task: restatedGoal (one line), criteria (2-4 concrete 'done when' checks), action propose_branches with newNodes = 3-5 big-picture trunk labels, targetNodeId = 'root', question null.",
+      "Task: restatedGoal (one line, tailored to the profile), criteria (2-4 concrete 'done when' checks fitting the purpose), action propose_branches with newNodes = 3-5 big-picture trunk labels and edgeLabels, targetNodeId = 'root', explanation = a 2-3 sentence orientation of the topic, question null. If the map already has nodes, add trunks for this new goal that don't duplicate existing ones.",
     );
   if (input.mode === "next")
-    lines.push("Task: pick the best node to explore next (trunk first) and ask one guiding question. verdict null.");
+    lines.push("Task: pick the best node to explore next (trunk first), explain it, and ask one check question. verdict null.");
   if (input.mode === "focus")
-    lines.push("Task: the learner chose the ACTIVE NODE to explore. Ask one guiding question about it (targetNodeId = active). verdict null.");
-  if (input.mode === "answer") lines.push("Task: evaluate the answer, then choose the next action.");
+    lines.push("Task: the learner chose the ACTIVE NODE. Explain it and ask one check question (targetNodeId = active). verdict null.");
+  if (input.mode === "explain")
+    lines.push("Task: the learner skipped your question and wants the explanation. Give a clear, fuller explanation of the ACTIVE NODE answering your last question (a visual if useful), then ask one easy follow-up or move on. verdict null.");
+  if (input.mode === "answer") lines.push("Task: evaluate the answer, teach what's missing, then choose the next action.");
   return lines.filter(Boolean).join("\n\n");
 }
 

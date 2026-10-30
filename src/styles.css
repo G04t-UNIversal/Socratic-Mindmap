@@ -140,3 +140,14 @@
 body { font-family: var(--font-sans); }
 .react-flow__node-concept, .react-flow__node-bubble { cursor: grab; }
 .react-flow__node-bubble { cursor: default; }
+
+.edge-label {
+  font-size: 11px;
+  font-style: italic;
+  fill: var(--muted-foreground);
+  paint-order: stroke;
+  stroke: var(--background);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
