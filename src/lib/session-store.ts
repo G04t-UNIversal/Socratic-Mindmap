@@ -1,0 +1,340 @@
+import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
+import type { TutorOutput } from "./tutor-types";
+
+export type NodeKind = "root" | "trunk" | "branch" | "leaf" | "prereq" | "answer";
+export type NodeStatus = "unexplored" | "active" | "understood" | "review";
+
+export interface QA {
+  q: string;
+  a?: string;
+  verdict?: "correct" | "partial" | "incorrect" | null;
+  feedback?: string | null;
+}
+
+export interface MNode {
+  id: string;
+  label: string;
+  kind: NodeKind;
+  status: NodeStatus;
+  x: number;
+  y: number;
+  parentId: string | null;
+  ghost?: boolean;
+  collapsed?: boolean;
+  questions: QA[];
+}
+
+export interface MEdge {
+  id: string;
+  source: string;
+  target: string;
+  kind: "tree" | "prereq" | "link";
+}
+
+export interface Session {
+  id: string;
+  goal: string;
+  restatedGoal: string | null;
+  criteria: string[];
+  criteriaMet: number[];
+  createdAt: number;
+  updatedAt: number;
+  nodes: MNode[];
+  edges: MEdge[];
+  counter: number;
+  pending: { nodeId: string; question: string } | null;
+  lastFeedback: { verdict: QA["verdict"]; text: string } | null;
+  wrap: { summary: string; nextInquiry: string | null } | null;
+}
+
+interface StoreState {
+  sessions: Record<string, Session>;
+  create: (id: string, goal: string) => void;
+  remove: (id: string) => void;
+  update: (id: string, fn: (s: Session) => Session) => void;
+}
+
+export const useSessions = create<StoreState>()(
+  persist(
+    (set) => ({
+      sessions: {},
+      create: (id, goal) =>
+        set((st) => ({
+          sessions: {
+            ...st.sessions,
+            [id]: {
+              id,
+              goal,
+              restatedGoal: null,
+              criteria: [],
+              criteriaMet: [],
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+              nodes: [],
+              edges: [],
+              counter: 0,
+              pending: null,
+              lastFeedback: null,
+              wrap: null,
+            },
+          },
+        })),
+      remove: (id) =>
+        set((st) => {
+          const next = { ...st.sessions };
+          delete next[id];
+          return { sessions: next };
+        }),
+      update: (id, fn) =>
+        set((st) => {
+          const s = st.sessions[id];
+          if (!s) return st;
+          return { sessions: { ...st.sessions, [id]: { ...fn(s), updatedAt: Date.now() } } };
+        }),
+    }),
+    {
+      name: "socratic-mindmap",
+      storage: createJSONStorage(() => localStorage),
+      skipHydration: true,
+    },
+  ),
+);
+
+/* ---------- pure helpers ---------- */
+
+const RADIUS: Record<NodeKind, number> = {
+  root: 0,
+  trunk: 240,
+  branch: 190,
+  leaf: 160,
+  prereq: 170,
+  answer: 140,
+};
+const SPREAD = [0, 1, -1, 2, -2, 3, -3, 4, -4];
+
+export function nextId(s: Session): [string, Session] {
+  const n = s.counter + 1;
+  return [`n${n}`, { ...s, counter: n }];
+}
+
+export function childKind(parent: MNode): NodeKind {
+  if (parent.kind === "root") return "trunk";
+  if (parent.kind === "trunk") return "branch";
+  return "leaf";
+}
+
+export function placeChild(s: Session, parent: MNode, kind: NodeKind): { x: number; y: number } {
+  const siblings = s.nodes.filter((n) => n.parentId === parent.id);
+  const idx = siblings.length;
+  if (parent.kind === "root") {
+    const angle = -Math.PI / 2 + idx * ((Math.PI * 2) / 5) + (idx >= 5 ? 0.6 : 0);
+    const r = RADIUS.trunk + (idx >= 5 ? 90 : 0);
+    return { x: parent.x + Math.cos(angle) * r, y: parent.y + Math.sin(angle) * r };
+  }
+  const root = s.nodes.find((n) => n.kind === "root") ?? parent;
+  let base = Math.atan2(parent.y - root.y, parent.x - root.x);
+  if (parent.x === root.x && parent.y === root.y) base = 0;
+  const step = kind === "answer" ? 0.55 : 0.5;
+  const angle = base + (SPREAD[idx % SPREAD.length] ?? 0) * step;
+  const r = RADIUS[kind] + Math.floor(idx / SPREAD.length) * 60;
+  return { x: parent.x + Math.cos(angle) * r, y: parent.y + Math.sin(angle) * r };
+}
+
+export function addNode(
+  s: Session,
+  parentId: string,
+  label: string,
+  kind?: NodeKind,
+  extra: Partial<MNode> = {},
+): [string, Session] {
+  const parent = s.nodes.find((n) => n.id === parentId);
+  if (!parent) return ["", s];
+  const [id, s1] = nextId(s);
+  const k = kind ?? childKind(parent);
+  const pos = placeChild(s1, parent, k);
+  const node: MNode = {
+    id,
+    label,
+    kind: k,
+    status: "unexplored",
+    parentId,
+    questions: [],
+    ...pos,
+    ...extra,
+  };
+  return [
+    id,
+    {
+      ...s1,
+      nodes: [...s1.nodes, node],
+      edges: [...s1.edges, { id: `e-${parentId}-${id}`, source: parentId, target: id, kind: "tree" }],
+    },
+  ];
+}
+
+export function patchNode(s: Session, id: string, patch: Partial<MNode>): Session {
+  return { ...s, nodes: s.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) };
+}
+
+export function descendants(s: Session, id: string): Set<string> {
+  const out = new Set<string>();
+  const walk = (pid: string) => {
+    for (const n of s.nodes) if (n.parentId === pid && !out.has(n.id)) {
+      out.add(n.id);
+      walk(n.id);
+    }
+  };
+  walk(id);
+  return out;
+}
+
+export function deleteNode(s: Session, id: string): Session {
+  const gone = descendants(s, id);
+  gone.add(id);
+  return {
+    ...s,
+    nodes: s.nodes.filter((n) => !gone.has(n.id)),
+    edges: s.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
+    pending: s.pending && gone.has(s.pending.nodeId) ? null : s.pending,
+  };
+}
+
+export function hiddenIds(s: Session): Set<string> {
+  const hidden = new Set<string>();
+  for (const n of s.nodes) if (n.collapsed) descendants(s, n.id).forEach((d) => hidden.add(d));
+  return hidden;
+}
+
+export function mapSummary(s: Session): string {
+  return s.nodes
+    .filter((n) => !n.ghost)
+    .map((n) => {
+      const label = n.kind === "answer" ? `learner said: "${n.label.slice(0, 160)}"` : n.label;
+      return `${n.id} | ${label} | ${n.kind} | ${n.status} | ${n.parentId ?? "-"}`;
+    })
+    .join("\n")
+    .concat(
+      s.edges
+        .filter((e) => e.kind !== "tree")
+        .map((e) => `\n${e.kind}: ${e.source} -> ${e.target}`)
+        .join(""),
+    );
+}
+
+export function recentExchanges(s: Session): string {
+  const all = s.nodes.flatMap((n) => n.questions.filter((q) => q.a).map((q) => ({ n, q })));
+  return all
+    .slice(-4)
+    .map(({ n, q }) => `[${n.label}] Q: ${q.q} / A: ${q.a} / ${q.verdict ?? ""}`)
+    .join("\n");
+}
+
+/** Apply a tutor reply to the session. `answerNodeId` is the leaf holding the learner's words. */
+export function applyTutor(
+  s0: Session,
+  out: TutorOutput,
+  ctx: { mode: string; activeNodeId?: string; answerNodeId?: string },
+): Session {
+  let s = s0;
+  const exists = (id: string | null | undefined) => !!id && s.nodes.some((n) => n.id === id);
+
+  if (out.restatedGoal) s = { ...s, restatedGoal: out.restatedGoal };
+  if (out.criteria?.length) s = { ...s, criteria: out.criteria.slice(0, 4) };
+  if (out.criteriaMet)
+    s = {
+      ...s,
+      criteriaMet: Array.from(new Set([...s.criteriaMet, ...out.criteriaMet])).filter(
+        (i) => i >= 0 && i < s.criteria.length,
+      ),
+    };
+
+  // evaluation
+  if (ctx.mode === "answer" && ctx.activeNodeId) {
+    const v = out.verdict ?? "partial";
+    const active = s.nodes.find((n) => n.id === ctx.activeNodeId);
+    if (active) {
+      const qs = [...active.questions];
+      const last = qs[qs.length - 1];
+      if (last) qs[qs.length - 1] = { ...last, verdict: v, feedback: out.feedback };
+      s = patchNode(s, active.id, {
+        questions: qs,
+        status: v === "correct" ? "understood" : "review",
+      });
+    }
+    if (ctx.answerNodeId)
+      s = patchNode(s, ctx.answerNodeId, { status: v === "correct" ? "understood" : "review" });
+    s = { ...s, lastFeedback: out.feedback ? { verdict: v, text: out.feedback } : null };
+  } else {
+    s = { ...s, lastFeedback: null };
+  }
+
+  const fallback = ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root";
+  const target = exists(out.targetNodeId) ? out.targetNodeId! : fallback;
+  let askOn = target;
+
+  switch (out.action) {
+    case "propose_branches": {
+      const ids: string[] = [];
+      for (const label of (out.newNodes ?? []).slice(0, 5)) {
+        const [id, s1] = addNode(s, target, label, undefined, { ghost: ctx.mode === "start" });
+        s = s1;
+        if (id) ids.push(id);
+      }
+      askOn = ids[0] ?? target;
+      break;
+    }
+    case "add_prerequisite": {
+      const label = out.newNodes?.[0];
+      const t = s.nodes.find((n) => n.id === target);
+      if (label && t) {
+        const [id, s1] = nextId(s);
+        const root = s1.nodes.find((n) => n.kind === "root") ?? t;
+        const ang = Math.atan2(t.y - root.y, t.x - root.x) + Math.PI * 0.7;
+        const node: MNode = {
+          id,
+          label,
+          kind: "prereq",
+          status: "active",
+          parentId: t.id,
+          questions: [],
+          x: t.x + Math.cos(ang) * 170,
+          y: t.y + Math.sin(ang) * 170,
+        };
+        s = {
+          ...s1,
+          nodes: [...s1.nodes, node],
+          edges: [...s1.edges, { id: `p-${id}-${t.id}`, source: id, target: t.id, kind: "prereq" }],
+        };
+        askOn = id;
+      }
+      break;
+    }
+    case "suggest_link": {
+      if (exists(out.linkToId) && out.linkToId !== target) {
+        const eid = `l-${target}-${out.linkToId}`;
+        if (!s.edges.some((e) => e.id === eid))
+          s = { ...s, edges: [...s.edges, { id: eid, source: target, target: out.linkToId!, kind: "link" }] };
+      }
+      break;
+    }
+    case "wrap_up": {
+      s = {
+        ...s,
+        pending: null,
+        criteriaMet: s.criteria.map((_, i) => i),
+        wrap: { summary: out.summary ?? "Goal reached.", nextInquiry: out.nextInquiry },
+      };
+      return s;
+    }
+  }
+
+  if (out.question && ctx.mode !== "start") {
+    const n = s.nodes.find((x) => x.id === askOn);
+    s = { ...s, pending: { nodeId: askOn, question: out.question } };
+    if (n && n.status === "unexplored") s = patchNode(s, askOn, { status: "active" });
+  } else {
+    s = { ...s, pending: null };
+  }
+  return s;
+}
