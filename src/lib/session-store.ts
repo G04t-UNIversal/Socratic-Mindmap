@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import type { TutorOutput } from "./tutor-types";
+import type { Intake, TutorOutput, Visual } from "./tutor-types";
 
 export type NodeKind = "root" | "trunk" | "branch" | "leaf" | "prereq" | "answer";
 export type NodeStatus = "unexplored" | "active" | "understood" | "review";
@@ -23,6 +23,8 @@ export interface MNode {
   ghost?: boolean;
   collapsed?: boolean;
   questions: QA[];
+  explanation?: string | null;
+  visual?: Visual | null;
 }
 
 export interface MEdge {
@@ -30,11 +32,14 @@ export interface MEdge {
   source: string;
   target: string;
   kind: "tree" | "prereq" | "link";
+  label?: string | null;
 }
 
 export interface Session {
   id: string;
   goal: string;
+  intake?: Intake | null;
+  pastGoals?: { goal: string; summary: string }[];
   restatedGoal: string | null;
   criteria: string[];
   criteriaMet: number[];
@@ -43,7 +48,7 @@ export interface Session {
   nodes: MNode[];
   edges: MEdge[];
   counter: number;
-  pending: { nodeId: string; question: string } | null;
+  pending: { nodeId: string; question: string; explanation?: string | null; visual?: Visual | null } | null;
   lastFeedback: { verdict: QA["verdict"]; text: string } | null;
   wrap: { summary: string; nextInquiry: string | null } | null;
 }
@@ -66,6 +71,8 @@ export const useSessions = create<StoreState>()(
             [id]: {
               id,
               goal,
+              intake: null,
+              pastGoals: [],
               restatedGoal: null,
               criteria: [],
               criteriaMet: [],
@@ -147,6 +154,7 @@ export function addNode(
   label: string,
   kind?: NodeKind,
   extra: Partial<MNode> = {},
+  edgeLabel?: string | null,
 ): [string, Session] {
   const parent = s.nodes.find((n) => n.id === parentId);
   if (!parent) return ["", s];
@@ -168,7 +176,7 @@ export function addNode(
     {
       ...s1,
       nodes: [...s1.nodes, node],
-      edges: [...s1.edges, { id: `e-${parentId}-${id}`, source: parentId, target: id, kind: "tree" }],
+      edges: [...s1.edges, { id: `e-${parentId}-${id}`, source: parentId, target: id, kind: "tree", label: edgeLabel ?? null }],
     },
   ];
 }
@@ -276,8 +284,8 @@ export function applyTutor(
   switch (out.action) {
     case "propose_branches": {
       const ids: string[] = [];
-      for (const label of (out.newNodes ?? []).slice(0, 5)) {
-        const [id, s1] = addNode(s, target, label, undefined, { ghost: ctx.mode === "start" });
+      for (const [i, label] of (out.newNodes ?? []).slice(0, 5).entries()) {
+        const [id, s1] = addNode(s, target, label, undefined, { ghost: ctx.mode === "start" }, out.edgeLabels?.[i]);
         s = s1;
         if (id) ids.push(id);
       }
@@ -304,7 +312,7 @@ export function applyTutor(
         s = {
           ...s1,
           nodes: [...s1.nodes, node],
-          edges: [...s1.edges, { id: `p-${id}-${t.id}`, source: id, target: t.id, kind: "prereq" }],
+          edges: [...s1.edges, { id: `p-${id}-${t.id}`, source: id, target: t.id, kind: "prereq", label: out.edgeLabels?.[0] ?? "needed for" }],
         };
         askOn = id;
       }
@@ -319,6 +327,7 @@ export function applyTutor(
       break;
     }
     case "wrap_up": {
+      if (out.explanation || out.visual) s = patchNode(s, target, { explanation: out.explanation, visual: out.visual });
       s = {
         ...s,
         pending: null,
@@ -329,12 +338,33 @@ export function applyTutor(
     }
   }
 
+  if (out.explanation || out.visual) {
+    const on = ctx.mode === "start" ? "root" : askOn;
+    const cur = s.nodes.find((x) => x.id === on);
+    s = patchNode(s, on, {
+      explanation: out.explanation ?? cur?.explanation ?? null,
+      visual: out.visual ?? cur?.visual ?? null,
+    });
+  }
+
   if (out.question && ctx.mode !== "start") {
     const n = s.nodes.find((x) => x.id === askOn);
-    s = { ...s, pending: { nodeId: askOn, question: out.question } };
+    s = { ...s, pending: { nodeId: askOn, question: out.question, explanation: out.explanation, visual: out.visual } };
     if (n && n.status === "unexplored") s = patchNode(s, askOn, { status: "active" });
   } else {
     s = { ...s, pending: null };
   }
   return s;
+}
+
+/** Keep the same map but start a new goal on it. */
+export function continueWithGoal(s: Session, goal: string): Session {
+  const past = s.wrap ? [...(s.pastGoals ?? []), { goal: s.restatedGoal ?? s.goal, summary: s.wrap.summary }] : (s.pastGoals ?? []);
+  return { ...s, pastGoals: past, goal, restatedGoal: null, criteria: [], criteriaMet: [], wrap: null, pending: null, lastFeedback: null };
+}
+
+export function intakeText(i: Intake | null | undefined): string | undefined {
+  if (!i) return undefined;
+  const lvl = { none: "beginner, knows nothing yet", some: "knows some basics", solid: "already solid, wants depth" }[i.level];
+  return `level: ${i.level} (${lvl}); wants: ${i.purpose}${i.focus ? `; focus on: ${i.focus}` : ""}`;
 }
