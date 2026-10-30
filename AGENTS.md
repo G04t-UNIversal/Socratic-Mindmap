@@ -13,4 +13,5 @@
 - Tutor AI lives in `src/lib/tutor.server.ts` behind the `tutorTurn` server function and returns one structured action per turn; the client applies it with the pure `applyTutor` in `session-store.ts` (tested), so canvas logic stays testable and the AI never edits the map directly.
 - Sessions persist in browser localStorage via zustand (`skipHydration`, rehydrated in `useHydratedSessions`) to avoid SSR hydration mismatches.
 - Tutor visuals are data, not images: the AI returns a `visual` (formula/chart/molecule/image query) and the client renders it (KaTeX+mhchem, inline SVG chart, PubChem, Wikimedia Commons) so no image generation cost and sources stay real.
+- The map holds concepts only (tutor `concepts` field); learner replies live in node history. Free questions use mode `ask` and keep `pending`.
 - One map per topic: finishing a goal calls `continueWithGoal`, which keeps nodes and records past goals instead of creating a new session.
