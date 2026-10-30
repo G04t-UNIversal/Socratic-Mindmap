@@ -16,12 +16,15 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Maximize2, Plus, Library, Sparkles, Loader2, ArrowRight, ChevronDown } from "lucide-react";
 import { tutorTurn } from "@/lib/tutor.functions";
+import { findExcerpts } from "@/lib/sources";
 import type { Intake, TutorInput } from "@/lib/tutor-types";
 import { AskBar, TutorPanel } from "./TutorPanel";
 import {
   useSessions,
   addNode,
   continueWithGoal,
+  startFocus,
+  endFocus,
   intakeText,
   applyTutor,
   deleteNode,
@@ -55,6 +58,7 @@ function Inner({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditing] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<Set<string> | null>(null);
   const started = useRef(false);
 
   const get = () => useSessions.getState().sessions[sessionId];
@@ -66,10 +70,18 @@ function Inner({ sessionId }: { sessionId: string }) {
       if (!s) return;
       setBusy(true);
       try {
+        const nodeLabel = s.nodes.find((n) => n.id === input.activeNodeId)?.label ?? "";
+        const excerpts = s.sources?.length
+          ? await findExcerpts(s.id, [s.focus?.goal, nodeLabel, input.question, input.answer].filter(Boolean).join(" "))
+          : undefined;
         const res = await call({
           data: {
             ...input,
-            goal: s.goal,
+            subject: s.goal,
+            goal: s.focus?.goal ?? `Explore the subject freely: ${s.goal}`,
+            examDate: s.examDate ?? undefined,
+            outline: input.mode === "plan_subject" ? (s.outline ?? undefined) : undefined,
+            excerpts,
             intake: intakeText(s.intake),
             criteria: s.criteria,
             criteriaMet: s.criteriaMet,
@@ -101,7 +113,7 @@ function Inner({ sessionId }: { sessionId: string }) {
       ...s,
       nodes: [{ id: "root", label: s.goal, kind: "root", status: "active", x: 0, y: 0, parentId: null, questions: [] }],
     }));
-    void run({ mode: "start" }).then(() => setTimeout(() => rf.fitView({ padding: 0.35, duration: 600 }), 80));
+    void run({ mode: "plan_subject" }).then(() => setTimeout(() => rf.fitView({ padding: 0.35, duration: 600 }), 80));
   }, [session, mut, run, rf]);
 
   const actions: MapActions = useMemo(
@@ -205,6 +217,7 @@ function Inner({ sessionId }: { sessionId: string }) {
         position: { x: n.x, y: n.y },
         origin: [0.5, 0.5] as [number, number],
         selected: n.id === selectedId,
+        style: highlight && !highlight.has(n.id) ? { opacity: 0.28 } : undefined,
         data: {
           node: n,
           childCount: session.nodes.filter((c) => c.parentId === n.id).length,
@@ -223,7 +236,7 @@ function Inner({ sessionId }: { sessionId: string }) {
         data: { kind: e.kind, depth: dOf(e.source), label: e.label ?? null },
       }));
     return { nodes, edges };
-  }, [session, selectedId]);
+  }, [session, selectedId, highlight]);
 
   const [rfNodes, setRfNodes] = useState<Node[]>([]);
   useEffect(() => {
@@ -271,9 +284,15 @@ function Inner({ sessionId }: { sessionId: string }) {
   const panelNode = panelId ? (session.nodes.find((n) => n.id === panelId) ?? null) : null;
   const keepGoing = (goal: string) => {
     mut((s) => continueWithGoal(s, goal));
-    void run({ mode: "start" });
+    void run({ mode: "session", activeNodeId: session.pending?.nodeId });
   };
-  const canContinue = !busy && !session.pending && !session.wrap && ghosts.length === 0 && session.criteria.length > 0;
+  const startSession = (goal: string, nodeId?: string) => {
+    setHighlight(null);
+    mut((s) => startFocus(s, goal, Date.now()));
+    void run({ mode: "session", activeNodeId: nodeId });
+  };
+  const canContinue = !busy && !session.pending && !session.wrap && ghosts.length === 0 && !!session.focus;
+  const selectedNode = selectedId ? session.nodes.find((n) => n.id === selectedId) : undefined;
 
   return (
     <MapCtx.Provider value={actions}>
@@ -305,7 +324,15 @@ function Inner({ sessionId }: { sessionId: string }) {
         </ReactFlow>
 
         {/* Goal bar */}
-        <GoalBar session={session} />
+        <GoalBar
+          session={session}
+          busy={busy}
+          selected={selectedNode && selectedNode.kind !== "root" ? selectedNode : undefined}
+          onStart={startSession}
+          onEnd={() => mut((s) => endFocus(s))}
+          highlight={highlight}
+          onHighlight={setHighlight}
+        />
         <TutorPanel
           session={session}
           node={panelNode}
@@ -327,7 +354,7 @@ function Inner({ sessionId }: { sessionId: string }) {
           <IconBtn label="Fit view" onClick={() => rf.fitView({ padding: 0.3, duration: 500 })}>
             <Maximize2 className="h-4 w-4" />
           </IconBtn>
-          <IconBtn label="New session" onClick={() => navigate({ to: "/" })}>
+          <IconBtn label="New subject" onClick={() => navigate({ to: "/" })}>
             <Plus className="h-4 w-4" />
           </IconBtn>
           <IconBtn label="All maps" onClick={() => navigate({ to: "/", hash: "maps" })}>
@@ -358,7 +385,7 @@ function Inner({ sessionId }: { sessionId: string }) {
                 type="button"
                 onClick={() => {
                   mut((s) => ({ ...s, nodes: s.nodes.map((n) => ({ ...n, ghost: false })) }));
-                  void run({ mode: "next" });
+                  if (session.focus) void run({ mode: "next" });
                 }}
                 className="flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 font-medium text-primary-foreground"
               >
@@ -366,12 +393,12 @@ function Inner({ sessionId }: { sessionId: string }) {
               </button>
             </div>
           )}
-          {!busy && ghosts.length === 0 && !panelNode && session.criteria.length > 0 && (
+          {!busy && ghosts.length === 0 && !panelNode && session.nodes.length > 1 && !session.wrap && (
             <div className="w-full max-w-md"><AskBar onAsk={actions.freeAsk} onResume={canContinue || session.pending ? actions.resume : undefined} /></div>
           )}
           {session.wrap && !busy && (
             <div className="bubble-in max-w-lg rounded-2xl border-2 border-sage bg-card p-5 shadow-bubble">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-sage">Goal reached</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-sage">Session goal reached</p>
               <p className="mt-1 font-display text-lg leading-snug">{session.wrap.summary}</p>
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 {session.wrap.nextInquiry && (
@@ -380,15 +407,15 @@ function Inner({ sessionId }: { sessionId: string }) {
                     onClick={() => keepGoing(session.wrap!.nextInquiry!)}
                     className="rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground"
                   >
-                    Keep going: {session.wrap.nextInquiry}
+                    Next session: {session.wrap.nextInquiry}
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={() => mut((s) => ({ ...s, wrap: null }))}
+                  onClick={() => mut((s) => endFocus(s))}
                   className="rounded-full border px-4 py-1.5 text-sm"
                 >
-                  Explore freely
+                  End session, explore freely
                 </button>
               </div>
             </div>
@@ -422,40 +449,134 @@ function Legend({ c, t }: { c: string; t: string }) {
   );
 }
 
-function GoalBar({ session }: { session: Session }) {
+function GoalBar({
+  session,
+  busy,
+  selected,
+  onStart,
+  onEnd,
+  highlight,
+  onHighlight,
+}: {
+  session: Session;
+  busy: boolean;
+  selected?: { id: string; label: string } | undefined;
+  onStart: (goal: string, nodeId?: string) => void;
+  onEnd: () => void;
+  highlight: Set<string> | null;
+  onHighlight: (s: Set<string> | null) => void;
+}) {
   const [open, setOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [goal, setGoal] = useState("");
+  const history = session.history ?? [];
+  const submit = (g: string, nodeId?: string) => {
+    if (!g.trim()) return;
+    onStart(g.trim(), nodeId);
+    setGoal("");
+    setStarting(false);
+  };
   return (
     <div className="pointer-events-none absolute left-4 right-4 top-3 flex justify-center md:right-[400px]">
-      <div className="pointer-events-auto max-w-xl rounded-2xl border bg-card/90 shadow-paper backdrop-blur">
-        <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 px-4 py-2 text-left">
-          <span className="truncate font-display text-[15px]">{session.restatedGoal ?? session.goal}</span>
-          <span className="flex shrink-0 gap-1">
-            {session.criteria.map((_, i) => (
-              <span key={i} className={cn("h-2 w-2 rounded-full", session.criteriaMet.includes(i) ? "bg-sage" : "bg-muted-foreground/30")} />
-            ))}
-          </span>
-          <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition", open && "rotate-180")} />
-        </button>
-        {open && (
-          <div className="space-y-2 border-t px-4 py-3 text-sm">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">Done when</p>
-            <ul className="space-y-1">
-              {session.criteria.map((c, i) => (
-                <li key={i} className={cn(session.criteriaMet.includes(i) ? "text-foreground" : "text-muted-foreground")}>
-                  {session.criteriaMet.includes(i) ? "✓ " : "○ "}
-                  {c}
-                </li>
-              ))}
-            </ul>
-            {(session.pastGoals?.length ?? 0) > 0 && (
+      <div className="pointer-events-auto w-full max-w-xl rounded-2xl border bg-card/90 shadow-paper backdrop-blur">
+        <div className="flex items-center gap-2 px-4 py-2">
+          <button type="button" onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+            <span className="shrink-0 font-display text-[15px] font-medium">{session.goal}</span>
+            {session.focus && (
               <>
-                <p className="pt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-sage">Earlier goals on this map</p>
-                <ul className="space-y-1 text-muted-foreground">
-                  {session.pastGoals!.map((g, i) => (
-                    <li key={i}>✓ {g.goal}</li>
+                <span className="text-muted-foreground">·</span>
+                <span className="truncate text-sm text-primary">{session.restatedGoal ?? session.focus.goal}</span>
+                <span className="flex shrink-0 gap-1">
+                  {session.criteria.map((_, i) => (
+                    <span key={i} className={cn("h-2 w-2 rounded-full", session.criteriaMet.includes(i) ? "bg-sage" : "bg-muted-foreground/30")} />
+                  ))}
+                </span>
+              </>
+            )}
+            <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition", open && "rotate-180")} />
+          </button>
+          {session.focus ? (
+            <button type="button" onClick={onEnd} disabled={busy} className="shrink-0 rounded-full border px-3 py-1 text-xs hover:border-primary disabled:opacity-40">
+              End session
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setStarting((v) => !v)}
+              disabled={busy || session.nodes.length < 2}
+              className="shrink-0 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground disabled:opacity-40"
+            >
+              Start a focus session
+            </button>
+          )}
+        </div>
+        {starting && !session.focus && (
+          <div className="space-y-2 border-t px-4 py-3 text-sm">
+            <p className="text-muted-foreground">What do you want to learn in this session?</p>
+            {selected && (
+              <button type="button" onClick={() => submit(`Understand ${selected.label}`, selected.id)} className="rounded-full border border-dashed border-primary px-3 py-1 text-xs">
+                Focus on “{selected.label}”
+              </button>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit(goal, selected?.id);
+              }}
+              className="flex gap-2"
+            >
+              <input
+                autoFocus
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+                placeholder="e.g. I want to learn determinants"
+                className="flex-1 rounded-xl border bg-background px-3 py-1.5 outline-none focus:border-primary"
+              />
+              <button type="submit" disabled={!goal.trim()} className="rounded-full bg-primary px-3 text-primary-foreground disabled:opacity-40">
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </form>
+          </div>
+        )}
+        {open && (
+          <div className="max-h-[50vh] space-y-2 overflow-y-auto border-t px-4 py-3 text-sm">
+            {session.focus && session.criteria.length > 0 && (
+              <>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">This session is done when</p>
+                <ul className="space-y-1">
+                  {session.criteria.map((c, i) => (
+                    <li key={i} className={cn(session.criteriaMet.includes(i) ? "text-foreground" : "text-muted-foreground")}>
+                      {session.criteriaMet.includes(i) ? "✓ " : "○ "}
+                      {c}
+                    </li>
                   ))}
                 </ul>
               </>
+            )}
+            {(session.sources?.length ?? 0) > 0 && (
+              <p className="text-xs text-muted-foreground">Using: {session.sources!.map((x) => `${x.name} (${x.pages} pp.)`).join(", ")}</p>
+            )}
+            <p className="pt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-sage">Past sessions</p>
+            {history.length === 0 ? (
+              <p className="text-muted-foreground">None yet.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {history.map((h, i) => {
+                  const on = highlight && h.nodeIds.length > 0 && h.nodeIds.every((id) => highlight.has(id));
+                  return (
+                    <li key={i}>
+                      <button
+                        type="button"
+                        onClick={() => onHighlight(on || !h.nodeIds.length ? null : new Set(["root", ...h.nodeIds]))}
+                        className={cn("w-full rounded-lg px-2 py-1 text-left hover:bg-secondary", on && "bg-secondary")}
+                      >
+                        <span className="font-medium">✓ {h.goal}</span>
+                        <span className="block text-xs text-muted-foreground">{h.summary}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
         )}
