@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyTutor, type Session } from "./session-store";
+import { applyTutor, continueWithGoal, type Session } from "./session-store";
 import type { TutorOutput } from "./tutor-types";
 
 const base = (): Session => ({
@@ -21,7 +21,7 @@ const base = (): Session => ({
   wrap: null,
 });
 const out = (o: Partial<TutorOutput>): TutorOutput => ({
-  restatedGoal: null, criteria: null, verdict: null, feedback: null, action: "ask",
+  restatedGoal: null, criteria: null, verdict: null, feedback: null, explanation: null, visual: null, edgeLabels: null, action: "ask",
   targetNodeId: null, newNodes: null, linkToId: null, question: null, criteriaMet: null,
   summary: null, nextInquiry: null, ...o,
 });
@@ -46,5 +46,24 @@ describe("applyTutor", () => {
   it("start proposals become ghost trunk branches", () => {
     const s = applyTutor(base(), out({ action: "propose_branches", newNodes: ["A", "B"], targetNodeId: "root" }), { mode: "start" });
     expect(s.nodes.filter((n) => n.ghost).length).toBe(2);
+  });
+  it("new branches carry their relationship label", () => {
+    const s = applyTutor(base(), out({ action: "propose_branches", newNodes: ["A"], edgeLabels: ["type of"], targetNodeId: "n1", question: "q" }), { mode: "next" });
+    const a = s.nodes.find((n) => n.label === "A")!;
+    expect(s.edges.find((e) => e.target === a.id)?.label).toBe("type of");
+  });
+  it("explanation and visual attach to the node being asked about", () => {
+    const v = { kind: "formula" as const, title: "t", tex: "x", query: null, points: null, xLabel: null, yLabel: null };
+    const s = applyTutor(base(), out({ explanation: "because", visual: v, targetNodeId: "n1", question: "q" }), { mode: "next" });
+    expect(s.nodes.find((n) => n.id === "n1")?.explanation).toBe("because");
+    expect(s.pending?.visual?.tex).toBe("x");
+  });
+  it("finishing a goal keeps the same map and records the past goal", () => {
+    const done = applyTutor(base(), out({ action: "wrap_up", summary: "done" }), { mode: "answer", activeNodeId: "n1" });
+    const s = continueWithGoal(done, "deeper");
+    expect(s.nodes.length).toBe(2);
+    expect(s.goal).toBe("deeper");
+    expect(s.wrap).toBeNull();
+    expect(s.pastGoals?.[0]?.summary).toBe("done");
   });
 });
