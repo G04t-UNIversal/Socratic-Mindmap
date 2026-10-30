@@ -392,7 +392,7 @@ export function applyTutor(
   }
 
   if (out.explanation || out.visual) {
-    const on = ctx.mode === "start" ? "root" : askOn;
+    const on = ctx.mode === "start" || ctx.mode === "plan_subject" ? "root" : askOn;
     const cur = s.nodes.find((x) => x.id === on);
     s = patchNode(s, on, {
       explanation: out.explanation ?? cur?.explanation ?? null,
@@ -400,7 +400,7 @@ export function applyTutor(
     });
   }
 
-  if (out.question && ctx.mode !== "start") {
+  if (out.question && ctx.mode !== "start" && ctx.mode !== "plan_subject") {
     const n = s.nodes.find((x) => x.id === askOn);
     s = { ...s, pending: { nodeId: askOn, question: out.question, explanation: out.explanation, visual: out.visual } };
     if (n && n.status === "unexplored") s = patchNode(s, askOn, { status: "active" });
