@@ -61,7 +61,7 @@ function Inner({ sessionId }: { sessionId: string }) {
   const mut = useCallback((fn: (s: Session) => Session) => update(sessionId, fn), [update, sessionId]);
 
   const run = useCallback(
-    async (input: Omit<TutorInput, "goal" | "intake" | "criteria" | "criteriaMet" | "map" | "recent">, answerNodeId?: string) => {
+    async (input: Omit<TutorInput, "goal" | "intake" | "criteria" | "criteriaMet" | "map" | "recent">, answerNodeId?: string, question?: string) => {
       const s = get();
       if (!s) return;
       setBusy(true);
@@ -81,7 +81,7 @@ function Inner({ sessionId }: { sessionId: string }) {
           toast.error(res.message);
           return;
         }
-        mut((cur) => applyTutor(cur, res.data, { mode: input.mode, activeNodeId: input.activeNodeId, answerNodeId }));
+        mut((cur) => applyTutor(cur, res.data, { mode: input.mode, activeNodeId: input.activeNodeId, answerNodeId, question }));
       } catch (e) {
         console.error(e);
         toast.error("Couldn't reach the tutor. Try again.");
@@ -137,18 +137,15 @@ function Inner({ sessionId }: { sessionId: string }) {
         const s = get();
         if (!s?.pending) return;
         const { nodeId, question } = s.pending;
-        let answerId = "";
         mut((cur) => {
           const n = cur.nodes.find((x) => x.id === nodeId);
           const withQ = patchNode(cur, nodeId, {
             ghost: false,
             questions: [...(n?.questions ?? []), { q: question, a: text }],
           });
-          const [aid, s1] = addNode(withQ, nodeId, text, "answer");
-          answerId = aid;
-          return { ...s1, pending: null };
+          return { ...withQ, pending: null };
         });
-        void run({ mode: "answer", activeNodeId: nodeId, question, answer: text }, answerId);
+        void run({ mode: "answer", activeNodeId: nodeId, question, answer: text });
       },
       explain: () => {
         const s = get();
@@ -160,6 +157,19 @@ function Inner({ sessionId }: { sessionId: string }) {
         });
         void run({ mode: "explain", activeNodeId: nodeId, question });
       },
+      freeAsk: (text) => {
+        const s = get();
+        const active = selectedId ?? s?.pending?.nodeId ?? "root";
+        void run({ mode: "ask", activeNodeId: active, answer: text }, undefined, text);
+      },
+      resume: () => {
+        const s = get();
+        if (!s) return;
+        mut((cur) => ({ ...cur, freeAnswer: null }));
+        if (s.pending) setSelectedId(s.pending.nodeId);
+        else void run({ mode: "next" });
+      },
+      closeFree: () => mut((cur) => ({ ...cur, freeAnswer: null })),
       dismiss: () =>
         mut((s) => {
           if (!s.pending) return s;
@@ -303,6 +313,9 @@ function Inner({ sessionId }: { sessionId: string }) {
           onAnswer={actions.answer}
           onExplain={actions.explain}
           onAsk={actions.askAbout}
+          onFreeAsk={actions.freeAsk}
+          onResume={actions.resume}
+          onCloseFree={actions.closeFree}
           onClose={() => {
             if (session.pending) actions.dismiss();
             setSelectedId(null);

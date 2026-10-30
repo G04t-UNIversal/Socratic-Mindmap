@@ -14,6 +14,9 @@ export interface MapActions {
   answer: (text: string) => void;
   explain: () => void;
   dismiss: () => void;
+  freeAsk: (text: string) => void;
+  resume: () => void;
+  closeFree: () => void;
 }
 
 export const MapCtx = createContext<MapActions | null>(null);
