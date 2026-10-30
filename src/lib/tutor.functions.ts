@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 const input = z.object({
-  mode: z.enum(["start", "next", "focus", "answer", "explain"]),
+  mode: z.enum(["start", "next", "focus", "answer", "explain", "ask"]),
   goal: z.string().min(1).max(500),
   intake: z.string().max(800).optional(),
   criteria: z.array(z.string().max(300)).max(8).optional(),
