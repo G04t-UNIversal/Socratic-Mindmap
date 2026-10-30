@@ -367,16 +367,7 @@ function Inner({ sessionId }: { sessionId: string }) {
             </div>
           )}
           {!busy && ghosts.length === 0 && !panelNode && session.criteria.length > 0 && (
-            <div className="w-full max-w-md"><AskBar onAsk={actions.freeAsk} /></div>
-          )}
-          {false && canContinue && (
-            <button
-              type="button"
-              onClick={() => void run({ mode: "next" })}
-              className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-paper hover:border-primary"
-            >
-              <Sparkles className="h-4 w-4 text-primary" /> Continue with the tutor
-            </button>
+            <div className="w-full max-w-md"><AskBar onAsk={actions.freeAsk} onResume={canContinue || session.pending ? actions.resume : undefined} /></div>
           )}
           {session.wrap && !busy && (
             <div className="bubble-in max-w-lg rounded-2xl border-2 border-sage bg-card p-5 shadow-bubble">
