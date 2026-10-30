@@ -8,3 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Tutor AI lives in `src/lib/tutor.server.ts` behind the `tutorTurn` server function and returns one structured action per turn; the client applies it with the pure `applyTutor` in `session-store.ts` (tested), so canvas logic stays testable and the AI never edits the map directly.
+- Sessions persist in browser localStorage via zustand (`skipHydration`, rehydrated in `useHydratedSessions`) to avoid SSR hydration mismatches.
