@@ -52,11 +52,26 @@ export interface Session {
   lastFeedback: { verdict: QA["verdict"]; text: string } | null;
   wrap: { summary: string; nextInquiry: string | null } | null;
   freeAnswer?: { q: string; a: string; visual?: Visual | null; nodeId: string } | null;
+  /** current focus session inside this subject map */
+  focus?: Focus | null;
+  history?: { goal: string; summary: string; nodeIds: string[] }[];
+  examDate?: string | null;
+  sources?: { name: string; pages: number }[];
+  /** chapter list / headings of uploaded sources */
+  outline?: string | null;
 }
+
+export interface Focus {
+  goal: string;
+  startedAt: number;
+  startCounter: number;
+}
+
+export type SubjectExtra = Pick<Session, "intake" | "examDate" | "sources" | "outline">;
 
 interface StoreState {
   sessions: Record<string, Session>;
-  create: (id: string, goal: string) => void;
+  create: (id: string, goal: string, extra?: Partial<SubjectExtra>) => void;
   remove: (id: string) => void;
   update: (id: string, fn: (s: Session) => Session) => void;
 }
@@ -65,7 +80,7 @@ export const useSessions = create<StoreState>()(
   persist(
     (set) => ({
       sessions: {},
-      create: (id, goal) =>
+      create: (id, goal, extra = {}) =>
         set((st) => ({
           sessions: {
             ...st.sessions,
@@ -74,6 +89,8 @@ export const useSessions = create<StoreState>()(
               goal,
               intake: null,
               pastGoals: [],
+              history: [],
+              focus: null,
               restatedGoal: null,
               criteria: [],
               criteriaMet: [],
@@ -85,6 +102,7 @@ export const useSessions = create<StoreState>()(
               pending: null,
               lastFeedback: null,
               wrap: null,
+              ...extra,
             },
           },
         })),
@@ -105,6 +123,13 @@ export const useSessions = create<StoreState>()(
       name: "socratic-mindmap",
       storage: createJSONStorage(() => localStorage),
       skipHydration: true,
+      version: 1,
+      migrate: (persisted) => {
+        const p = (persisted ?? { sessions: {} }) as { sessions: Record<string, Session> };
+        const sessions: Record<string, Session> = {};
+        for (const [k, v] of Object.entries(p.sessions ?? {})) sessions[k] = migrateSession(v);
+        return { ...p, sessions } as unknown as StoreState;
+      },
     },
   ),
 );
@@ -301,7 +326,8 @@ export function applyTutor(
     s = { ...s, lastFeedback: null };
   }
 
-  if (ctx.mode === "answer" || ctx.mode === "explain") conceptIds(ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root");
+  if (ctx.mode === "answer" || ctx.mode === "explain" || ctx.mode === "session" || ctx.mode === "plan_subject")
+    conceptIds(ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root");
   s = { ...s, freeAnswer: null };
 
   const fallback = ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root";
@@ -384,10 +410,53 @@ export function applyTutor(
   return s;
 }
 
-/** Keep the same map but start a new goal on it. */
+/* ---------- focus sessions inside a subject map ---------- */
+
+export function startFocus(s: Session, goal: string, now: number): Session {
+  const base = s.focus ? endFocus(s) : s;
+  return {
+    ...base,
+    focus: { goal, startedAt: now, startCounter: base.counter },
+    restatedGoal: null,
+    criteria: [],
+    criteriaMet: [],
+    wrap: null,
+    pending: null,
+    lastFeedback: null,
+  };
+}
+
+export function endFocus(s: Session, summary?: string): Session {
+  if (!s.focus) return { ...s, wrap: null };
+  const start = s.focus.startCounter;
+  const nodeIds = s.nodes.filter((n) => /^n\d+$/.test(n.id) && Number(n.id.slice(1)) > start).map((n) => n.id);
+  const met = s.criteriaMet.length;
+  const text = summary ?? s.wrap?.summary ?? (s.criteria.length ? `Covered ${met} of ${s.criteria.length} goals.` : "Session ended.");
+  return {
+    ...s,
+    history: [...(s.history ?? []), { goal: s.restatedGoal ?? s.focus.goal, summary: text, nodeIds }],
+    focus: null,
+    restatedGoal: null,
+    criteria: [],
+    criteriaMet: [],
+    wrap: null,
+    pending: null,
+    lastFeedback: null,
+  };
+}
+
+/** Keep the same subject map and start the next focus session on it. */
 export function continueWithGoal(s: Session, goal: string): Session {
-  const past = s.wrap ? [...(s.pastGoals ?? []), { goal: s.restatedGoal ?? s.goal, summary: s.wrap.summary }] : (s.pastGoals ?? []);
-  return { ...s, pastGoals: past, goal, restatedGoal: null, criteria: [], criteriaMet: [], wrap: null, pending: null, lastFeedback: null };
+  return startFocus(endFocus(s), goal, Date.now());
+}
+
+/** Old maps (one goal per map) become subjects whose goal is their first session. */
+export function migrateSession(s: Session): Session {
+  if (s.history) return s;
+  const history = (s.pastGoals ?? []).map((g) => ({ ...g, nodeIds: [] as string[] }));
+  if (s.wrap) history.push({ goal: s.restatedGoal ?? s.goal, summary: s.wrap.summary, nodeIds: [] });
+  const focus = s.criteria.length && !s.wrap ? { goal: s.restatedGoal ?? s.goal, startedAt: s.createdAt, startCounter: 0 } : null;
+  return { ...s, history, focus, wrap: null, ...(s.wrap ? { criteria: [], criteriaMet: [] } : {}) };
 }
 
 export function intakeText(i: Intake | null | undefined): string | undefined {

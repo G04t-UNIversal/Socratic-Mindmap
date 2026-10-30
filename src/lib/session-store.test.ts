@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyTutor, continueWithGoal, type Session } from "./session-store";
+import { applyTutor, continueWithGoal, endFocus, migrateSession, startFocus, type Session } from "./session-store";
 import type { TutorOutput } from "./tutor-types";
 
 const base = (): Session => ({
@@ -58,13 +58,39 @@ describe("applyTutor", () => {
     expect(s.nodes.find((n) => n.id === "n1")?.explanation).toBe("because");
     expect(s.pending?.visual?.tex).toBe("x");
   });
-  it("finishing a goal keeps the same map and records the past goal", () => {
-    const done = applyTutor(base(), out({ action: "wrap_up", summary: "done" }), { mode: "answer", activeNodeId: "n1" });
+  it("finishing a goal keeps the same subject map and records the past session", () => {
+    const started = startFocus(base(), "first", 1);
+    const done = applyTutor(started, out({ action: "wrap_up", summary: "done" }), { mode: "answer", activeNodeId: "n1" });
     const s = continueWithGoal(done, "deeper");
     expect(s.nodes.length).toBe(2);
-    expect(s.goal).toBe("deeper");
+    expect(s.goal).toBe("g");
+    expect(s.focus?.goal).toBe("deeper");
     expect(s.wrap).toBeNull();
-    expect(s.pastGoals?.[0]?.summary).toBe("done");
+    expect(s.history?.[0]?.summary).toBe("done");
+  });
+});
+
+describe("v4 subject maps and focus sessions", () => {
+  it("starting a focus keeps the subject and clears old criteria", () => {
+    const s = startFocus(base(), "Determinants", 5);
+    expect(s.goal).toBe("g");
+    expect(s.focus?.goal).toBe("Determinants");
+    expect(s.criteria).toEqual([]);
+  });
+  it("ending a focus records the branches grown during it", () => {
+    let s = startFocus(base(), "Determinants", 5);
+    s = applyTutor(s, out({ action: "ask", concepts: [{ label: "Cofactor", edgeLabel: "method", parentId: "n1", parentIndex: null }] }), { mode: "answer", activeNodeId: "n1" });
+    s = endFocus(s, "learned it");
+    expect(s.focus).toBeNull();
+    expect(s.history?.[0]?.goal).toBe("Determinants");
+    expect(s.history?.[0]?.nodeIds).toContain("n2");
+    expect(s.history?.[0]?.nodeIds).not.toContain("n1");
+  });
+  it("old maps migrate: their goal becomes the first session", () => {
+    const old = { ...base(), pastGoals: [{ goal: "earlier", summary: "x" }] };
+    const s = migrateSession(old);
+    expect(s.history?.[0]?.goal).toBe("earlier");
+    expect(s.focus?.goal).toBe("g");
   });
 });
 
