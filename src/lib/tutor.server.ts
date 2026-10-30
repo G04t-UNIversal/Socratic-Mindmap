@@ -45,8 +45,11 @@ Teaching rhythm:
 - If the learner says they don't know / are lost, do NOT ask another probing question: give a clear explanation and an easy follow-up.
 - Never just quiz: the learner should learn something new from every reply.
 Structure:
-- Trunk (big picture) before branches before leaves. Stay anchored to the session goal.
+- The map is a whole SUBJECT that keeps growing across many focus sessions. The root is the subject. A focus session (GOAL) is one part of it: grow it under the branch where it belongs, never duplicate existing branches.
+- Trunk (big picture) before branches before leaves. Stay anchored to the current focus goal.
+- If SOURCE EXCERPTS are given (the learner's textbook/notes), base teaching on them, use their terms and notation, and cite pages like "(p. 42)". If the learner is preparing for an exam, favour exam-style checks and worked examples.
 - Node labels are 1-4 words. For every new node give an "edgeLabels" entry (same order as newNodes): a 1-3 word relationship from parent to child, e.g. "type of", "requires", "example", "causes", "step 1", "part of".
+- "explanation", "question" and "feedback" are plain text shown as-is: NEVER use LaTeX or backslashes there; write math inline like [[3, 1], [2, 4]] or 3·4 − 1·2. Put real formulas in "visual".
 Visuals (important for chemistry, physics, math, biology):
 - Attach "visual" whenever a picture/formula helps:
   - formula: tex = KaTeX LaTeX; for chemistry use \\ce{...} (mhchem), e.g. \\ce{2H2 + O2 -> 2H2O}.
@@ -67,7 +70,11 @@ Evaluating answers:
 function describe(input: TutorInput) {
   const lines = [
     `MODE: ${input.mode}`,
+    input.subject ? `SUBJECT (whole map): ${input.subject}` : "",
     `GOAL: ${input.goal}`,
+    input.examDate ? `EXAM DATE: ${input.examDate}` : "",
+    input.outline ? `SOURCE OUTLINE:\n${input.outline}` : "",
+    input.excerpts ? `SOURCE EXCERPTS:\n${input.excerpts}` : "",
     input.intake ? `LEARNER PROFILE: ${input.intake}` : "",
     input.criteria?.length ? `SUCCESS CRITERIA:\n${input.criteria.map((c, i) => `${i}. ${c}`).join("\n")}` : "",
     input.criteriaMet?.length ? `ALREADY MET: ${input.criteriaMet.join(", ")}` : "",
@@ -80,6 +87,14 @@ function describe(input: TutorInput) {
   if (input.mode === "start")
     lines.push(
       "Task: restatedGoal (one line, tailored to the profile), criteria (2-4 concrete 'done when' checks fitting the purpose), action propose_branches with newNodes = 3-5 big-picture trunk labels and edgeLabels, targetNodeId = 'root', explanation = a 2-3 sentence orientation of the topic, question null. If the map already has nodes, add trunks for this new goal that don't duplicate existing ones.",
+    );
+  if (input.mode === "plan_subject")
+    lines.push(
+      "Task: plan the WHOLE SUBJECT map. action propose_branches with newNodes = 4-6 big-picture trunk labels (follow the SOURCE OUTLINE chapters if given) and edgeLabels, targetNodeId = 'root', explanation = a 2-3 sentence orientation of the subject and how the parts fit, restatedGoal null, criteria null, question null.",
+    );
+  if (input.mode === "session")
+    lines.push(
+      "Task: the learner STARTS A FOCUS SESSION on GOAL (ACTIVE NODE, if given, is where it belongs). restatedGoal = one line tailored to the profile, criteria = 2-4 concrete 'done when' checks. If the goal has no fitting node, add one with concepts (parentId = best existing node or 'root'). Then teach: explanation + one check question, action 'ask' with targetNodeId = the node being taught (it may be a node you add via propose_branches instead). verdict null.",
     );
   if (input.mode === "next")
     lines.push("Task: pick the best node to explore next (trunk first), explain it, and ask one check question. verdict null.");

@@ -14,4 +14,5 @@
 - Sessions persist in browser localStorage via zustand (`skipHydration`, rehydrated in `useHydratedSessions`) to avoid SSR hydration mismatches.
 - Tutor visuals are data, not images: the AI returns a `visual` (formula/chart/molecule/image query) and the client renders it (KaTeX+mhchem, inline SVG chart, PubChem, Wikimedia Commons) so no image generation cost and sources stay real.
 - The map holds concepts only (tutor `concepts` field); learner replies live in node history. Free questions use mode `ask` and keep `pending`.
-- One map per topic: finishing a goal calls `continueWithGoal`, which keeps nodes and records past goals instead of creating a new session.
+- A stored `Session` is a whole subject map (root = subject); study sprints are `focus` sessions inside it (`startFocus`/`endFocus` → `history`), so the map keeps growing instead of spawning new maps. Persist version bumps go through `migrateSession`.
+- Uploaded textbooks are extracted in the browser (pdfjs, lazy-loaded) and stored in IndexedDB via `src/lib/sources.ts`, because they exceed localStorage; each tutor turn sends only keyword-ranked page excerpts.

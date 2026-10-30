@@ -1,4 +1,4 @@
-export type TutorMode = "start" | "next" | "focus" | "answer" | "explain" | "ask";
+export type TutorMode = "start" | "plan_subject" | "session" | "next" | "focus" | "answer" | "explain" | "ask";
 
 export interface Visual {
   kind: "formula" | "chart" | "molecule" | "image";
@@ -21,6 +21,10 @@ export interface Intake {
 export interface TutorInput {
   mode: TutorMode;
   goal: string;
+  subject?: string | undefined;
+  examDate?: string | undefined;
+  outline?: string | undefined;
+  excerpts?: string | undefined;
   intake?: string | undefined;
   criteria?: string[] | undefined;
   criteriaMet?: number[] | undefined;
