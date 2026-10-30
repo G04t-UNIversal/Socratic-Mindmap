@@ -234,7 +234,7 @@ export function recentExchanges(s: Session): string {
 export function applyTutor(
   s0: Session,
   out: TutorOutput,
-  ctx: { mode: string; activeNodeId?: string; answerNodeId?: string },
+  ctx: { mode: string; activeNodeId?: string | undefined; answerNodeId?: string | undefined },
 ): Session {
   let s = s0;
   const exists = (id: string | null | undefined) => !!id && s.nodes.some((n) => n.id === id);
