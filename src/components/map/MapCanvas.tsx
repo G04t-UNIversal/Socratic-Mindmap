@@ -219,7 +219,7 @@ function Inner({ sessionId }: { sessionId: string }) {
       const byId = new Map(prev.map((n) => [n.id, n]));
       return derived.nodes.map((n) => {
         const old = byId.get(n.id);
-        return old ? { ...n, measured: old.measured, width: old.width, height: old.height } : n;
+        return old?.measured ? { ...n, measured: old.measured } : n;
       });
     });
   }, [derived.nodes]);
