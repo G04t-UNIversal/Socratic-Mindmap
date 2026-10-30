@@ -49,6 +49,7 @@ Structure:
 - Trunk (big picture) before branches before leaves. Stay anchored to the current focus goal.
 - If SOURCE EXCERPTS are given (the learner's textbook/notes), base teaching on them, use their terms and notation, and cite pages like "(p. 42)". If the learner is preparing for an exam, favour exam-style checks and worked examples.
 - Node labels are 1-4 words. For every new node give an "edgeLabels" entry (same order as newNodes): a 1-3 word relationship from parent to child, e.g. "type of", "requires", "example", "causes", "step 1", "part of".
+- "explanation", "question" and "feedback" are plain text shown as-is: NEVER use LaTeX or backslashes there; write math inline like [[3, 1], [2, 4]] or 3·4 − 1·2. Put real formulas in "visual".
 Visuals (important for chemistry, physics, math, biology):
 - Attach "visual" whenever a picture/formula helps:
   - formula: tex = KaTeX LaTeX; for chemistry use \\ce{...} (mhchem), e.g. \\ce{2H2 + O2 -> 2H2O}.
