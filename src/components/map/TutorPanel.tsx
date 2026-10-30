@@ -1,0 +1,127 @@
+import { useEffect, useRef, useState } from "react";
+import { Send, X, BookOpen, Loader2 } from "lucide-react";
+import type { MNode, Session } from "@/lib/session-store";
+import { cn } from "@/lib/utils";
+import { VisualView } from "./VisualView";
+
+interface Props {
+  session: Session;
+  node: MNode | null;
+  busy: boolean;
+  onAnswer: (t: string) => void;
+  onExplain: () => void;
+  onAsk: (id: string) => void;
+  onClose: () => void;
+}
+
+export function TutorPanel({ session, node, busy, onAnswer, onExplain, onAsk, onClose }: Props) {
+  const p = session.pending;
+  const asking = !!p && node?.id === p.nodeId;
+  const [text, setText] = useState("");
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    setText("");
+    if (asking) setTimeout(() => ref.current?.focus(), 60);
+  }, [p?.question, asking]);
+
+  if (!node) return null;
+  const explanation = asking ? (p.explanation ?? node.explanation) : node.explanation;
+  const visual = asking ? (p.visual ?? node.visual) : node.visual;
+  const fb = asking ? session.lastFeedback : null;
+  const send = () => {
+    if (!text.trim() || busy) return;
+    onAnswer(text.trim());
+  };
+
+  return (
+    <aside className="bubble-in nowheel absolute inset-x-2 bottom-2 z-20 flex max-h-[55vh] flex-col overflow-hidden rounded-2xl border bg-card shadow-bubble md:inset-x-auto md:bottom-4 md:right-4 md:top-16 md:max-h-none md:w-[370px]">
+      <header className="flex items-start justify-between gap-2 border-b px-4 py-3">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
+            {asking ? "Learning" : node.kind === "answer" ? "Your words" : "Node"}
+          </p>
+          <h2 className="font-display text-lg leading-tight">{node.label}</h2>
+        </div>
+        <button type="button" aria-label="Close panel" onClick={onClose} className="mt-1 text-muted-foreground hover:text-foreground">
+          <X className="h-4 w-4" />
+        </button>
+      </header>
+
+      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm leading-relaxed">
+        {fb && (
+          <p className={cn("rounded-lg px-3 py-2 text-xs", fb.verdict === "correct" ? "bg-sage/15" : "bg-amber/15")}>
+            {fb.verdict === "correct" ? "✓ " : "◐ "}
+            {fb.text}
+          </p>
+        )}
+        {explanation && <p className="text-foreground/90">{explanation}</p>}
+        {visual && <VisualView v={visual} />}
+
+        {!asking && node.questions.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">History</p>
+            {node.questions.map((q, i) => (
+              <div key={i} className="space-y-0.5 border-l-2 border-primary/40 pl-2.5">
+                <p className="font-display">{q.q}</p>
+                {q.a ? <p className="text-xs italic text-muted-foreground">You: {q.a}</p> : <p className="text-xs text-muted-foreground">Skipped</p>}
+                {q.feedback && <p className="text-xs text-foreground/70">{q.feedback}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+        {!asking && !explanation && node.questions.length === 0 && (
+          <p className="text-muted-foreground">Nothing learned here yet.</p>
+        )}
+      </div>
+
+      <footer className="border-t px-4 py-3">
+        {busy ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin text-primary" /> Thinking…
+          </p>
+        ) : asking ? (
+          <>
+            <p className="font-display text-[15px] leading-snug">{p.question}</p>
+            <div className="mt-2 flex items-end gap-2">
+              <textarea
+                ref={ref}
+                value={text}
+                rows={2}
+                placeholder="In your own words…"
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                className="flex-1 resize-none rounded-lg border bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary"
+              />
+              <button
+                type="button"
+                aria-label="Send answer"
+                onClick={send}
+                disabled={!text.trim()}
+                className="grid h-8 w-8 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="mt-2 flex gap-2 text-xs">
+              <button type="button" onClick={onExplain} className="flex items-center gap-1 rounded-full border px-3 py-1 hover:border-primary">
+                <BookOpen className="h-3 w-3" /> Just explain it
+              </button>
+              <button type="button" onClick={() => onAnswer("I don't know.")} className="rounded-full border px-3 py-1 hover:border-primary">
+                I don't know
+              </button>
+            </div>
+          </>
+        ) : node.kind !== "answer" ? (
+          <button type="button" onClick={() => onAsk(node.id)} className="rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground">
+            Learn about this
+          </button>
+        ) : null}
+      </footer>
+    </aside>
+  );
+}
