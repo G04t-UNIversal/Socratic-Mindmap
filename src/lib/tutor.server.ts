@@ -29,6 +29,9 @@ const schema = z.object({
   edgeLabels: z.array(z.string()).nullable(),
   linkToId: z.string().nullable(),
   question: z.string().nullable(),
+  concepts: z
+    .array(z.object({ label: z.string(), edgeLabel: z.string().nullable(), parentId: z.string().nullable(), parentIndex: z.number().nullable() }))
+    .nullable(),
   criteriaMet: z.array(z.number()).nullable(),
   summary: z.string().nullable(),
   nextInquiry: z.string().nullable(),
@@ -51,6 +54,8 @@ Visuals (important for chemistry, physics, math, biology):
   - molecule: query = the compound's common English name as in PubChem (e.g. "benzene", "glucose").
   - image: query = a short Wikimedia Commons search phrase for a real diagram/photo (e.g. "Bohr model diagram").
   Accuracy matters: only include data you are confident about.
+Growing the map (CRITICAL):
+- The map shows KNOWLEDGE, never the learner's words. After every answer/explain/ask turn, put the real sub-concepts you just taught or the learner just showed into "concepts" (2-6 items): label 1-4 words, edgeLabel = relationship, parentId = the existing node it belongs under, OR parentIndex = index of an earlier entry in this same concepts array to nest a detail under it (e.g. "Lewis" then "electron-pair acceptor" with parentIndex 0). Do not duplicate labels already on the map. Use concepts instead of newNodes except for "propose_branches" and "add_prerequisite".
 Evaluating answers:
 - verdict correct/partial/incorrect; feedback = 1 warm sentence (what is right + the gap). For partial/incorrect, the explanation should clarify the gap.
 - If confused about a fundamental, use "add_prerequisite": newNodes = [one prerequisite label], edgeLabels = ["needed for"], targetNodeId = the node it supports.
@@ -82,6 +87,8 @@ function describe(input: TutorInput) {
     lines.push("Task: the learner chose the ACTIVE NODE. Explain it and ask one check question (targetNodeId = active). verdict null.");
   if (input.mode === "explain")
     lines.push("Task: the learner skipped your question and wants the explanation. Give a clear, fuller explanation of the ACTIVE NODE answering your last question (a visual if useful), then ask one easy follow-up or move on. verdict null.");
+  if (input.mode === "ask")
+    lines.push("Task: the learner asked a FREE QUESTION (LEARNER ANSWER field holds it). Here you DO answer directly: explanation = a clear, accurate answer (3-6 sentences), visual if useful. Put the ideas into concepts under the best existing node (or parentId 'root' for a new main idea). action 'ask', question null, verdict null.");
   if (input.mode === "answer") lines.push("Task: evaluate the answer, teach what's missing, then choose the next action.");
   return lines.filter(Boolean).join("\n\n");
 }

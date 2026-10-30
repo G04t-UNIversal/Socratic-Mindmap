@@ -17,7 +17,7 @@ import { toast } from "sonner";
 import { Maximize2, Plus, Library, Sparkles, Loader2, ArrowRight, ChevronDown } from "lucide-react";
 import { tutorTurn } from "@/lib/tutor.functions";
 import type { Intake, TutorInput } from "@/lib/tutor-types";
-import { TutorPanel } from "./TutorPanel";
+import { AskBar, TutorPanel } from "./TutorPanel";
 import {
   useSessions,
   addNode,
@@ -61,7 +61,7 @@ function Inner({ sessionId }: { sessionId: string }) {
   const mut = useCallback((fn: (s: Session) => Session) => update(sessionId, fn), [update, sessionId]);
 
   const run = useCallback(
-    async (input: Omit<TutorInput, "goal" | "intake" | "criteria" | "criteriaMet" | "map" | "recent">, answerNodeId?: string) => {
+    async (input: Omit<TutorInput, "goal" | "intake" | "criteria" | "criteriaMet" | "map" | "recent">, answerNodeId?: string, question?: string) => {
       const s = get();
       if (!s) return;
       setBusy(true);
@@ -81,7 +81,7 @@ function Inner({ sessionId }: { sessionId: string }) {
           toast.error(res.message);
           return;
         }
-        mut((cur) => applyTutor(cur, res.data, { mode: input.mode, activeNodeId: input.activeNodeId, answerNodeId }));
+        mut((cur) => applyTutor(cur, res.data, { mode: input.mode, activeNodeId: input.activeNodeId, answerNodeId, question }));
       } catch (e) {
         console.error(e);
         toast.error("Couldn't reach the tutor. Try again.");
@@ -137,18 +137,15 @@ function Inner({ sessionId }: { sessionId: string }) {
         const s = get();
         if (!s?.pending) return;
         const { nodeId, question } = s.pending;
-        let answerId = "";
         mut((cur) => {
           const n = cur.nodes.find((x) => x.id === nodeId);
           const withQ = patchNode(cur, nodeId, {
             ghost: false,
             questions: [...(n?.questions ?? []), { q: question, a: text }],
           });
-          const [aid, s1] = addNode(withQ, nodeId, text, "answer");
-          answerId = aid;
-          return { ...s1, pending: null };
+          return { ...withQ, pending: null };
         });
-        void run({ mode: "answer", activeNodeId: nodeId, question, answer: text }, answerId);
+        void run({ mode: "answer", activeNodeId: nodeId, question, answer: text });
       },
       explain: () => {
         const s = get();
@@ -160,6 +157,19 @@ function Inner({ sessionId }: { sessionId: string }) {
         });
         void run({ mode: "explain", activeNodeId: nodeId, question });
       },
+      freeAsk: (text) => {
+        const s = get();
+        const active = selectedId ?? s?.pending?.nodeId ?? "root";
+        void run({ mode: "ask", activeNodeId: active, answer: text }, undefined, text);
+      },
+      resume: () => {
+        const s = get();
+        if (!s) return;
+        mut((cur) => ({ ...cur, freeAnswer: null }));
+        if (s.pending) setSelectedId(s.pending.nodeId);
+        else void run({ mode: "next" });
+      },
+      closeFree: () => mut((cur) => ({ ...cur, freeAnswer: null })),
       dismiss: () =>
         mut((s) => {
           if (!s.pending) return s;
@@ -257,7 +267,7 @@ function Inner({ sessionId }: { sessionId: string }) {
   }
 
   const ghosts = session.nodes.filter((n) => n.ghost);
-  const panelId = session.pending?.nodeId ?? selectedId;
+  const panelId = session.freeAnswer ? (selectedId ?? session.freeAnswer.nodeId) : (session.pending?.nodeId ?? selectedId);
   const panelNode = panelId ? (session.nodes.find((n) => n.id === panelId) ?? null) : null;
   const keepGoing = (goal: string) => {
     mut((s) => continueWithGoal(s, goal));
@@ -303,6 +313,9 @@ function Inner({ sessionId }: { sessionId: string }) {
           onAnswer={actions.answer}
           onExplain={actions.explain}
           onAsk={actions.askAbout}
+          onFreeAsk={actions.freeAsk}
+          onResume={actions.resume}
+          onCloseFree={actions.closeFree}
           onClose={() => {
             if (session.pending) actions.dismiss();
             setSelectedId(null);
@@ -353,14 +366,8 @@ function Inner({ sessionId }: { sessionId: string }) {
               </button>
             </div>
           )}
-          {canContinue && (
-            <button
-              type="button"
-              onClick={() => void run({ mode: "next" })}
-              className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-paper hover:border-primary"
-            >
-              <Sparkles className="h-4 w-4 text-primary" /> Continue with the tutor
-            </button>
+          {!busy && ghosts.length === 0 && !panelNode && session.criteria.length > 0 && (
+            <div className="w-full max-w-md"><AskBar onAsk={actions.freeAsk} onResume={canContinue || session.pending ? actions.resume : undefined} /></div>
           )}
           {session.wrap && !busy && (
             <div className="bubble-in max-w-lg rounded-2xl border-2 border-sage bg-card p-5 shadow-bubble">

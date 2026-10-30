@@ -1,4 +1,4 @@
-export type TutorMode = "start" | "next" | "focus" | "answer" | "explain";
+export type TutorMode = "start" | "next" | "focus" | "answer" | "explain" | "ask";
 
 export interface Visual {
   kind: "formula" | "chart" | "molecule" | "image";
@@ -44,6 +44,8 @@ export interface TutorOutput {
   edgeLabels: string[] | null;
   linkToId: string | null;
   question: string | null;
+  /** concept nodes learned this turn; parentId = existing node, or parentIndex = earlier entry */
+  concepts?: Concept[] | null;
   criteriaMet: number[] | null;
   summary: string | null;
   nextInquiry: string | null;
@@ -52,3 +54,10 @@ export interface TutorOutput {
 export type TutorResult =
   | { ok: true; data: TutorOutput }
   | { ok: false; status: number; message: string };
+
+export interface Concept {
+  label: string;
+  edgeLabel: string | null;
+  parentId: string | null;
+  parentIndex: number | null;
+}

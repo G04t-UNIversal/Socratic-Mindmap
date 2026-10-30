@@ -67,3 +67,26 @@ describe("applyTutor", () => {
     expect(s.pastGoals?.[0]?.summary).toBe("done");
   });
 });
+
+describe("v3 concepts and free questions", () => {
+  it("answer turn adds concept branches (nested) instead of learner words", () => {
+    const s = applyTutor(base(), out({
+      verdict: "correct", targetNodeId: "n1",
+      concepts: [
+        { label: "Lewis", edgeLabel: "type of", parentId: "n1", parentIndex: null },
+        { label: "electron-pair acceptor", edgeLabel: "defined as", parentId: null, parentIndex: 0 },
+      ],
+    }), { mode: "answer", activeNodeId: "n1" });
+    const lewis = s.nodes.find((n) => n.label === "Lewis");
+    expect(lewis?.parentId).toBe("n1");
+    expect(s.nodes.find((n) => n.label === "electron-pair acceptor")?.parentId).toBe(lewis?.id);
+    expect(s.nodes.some((n) => n.kind === "answer")).toBe(false);
+  });
+  it("free question keeps the pending tutor question and stores the answer", () => {
+    const b = { ...base(), pending: { nodeId: "n1", question: "why?" } };
+    const s = applyTutor(b, out({ explanation: "Because X.", concepts: [{ label: "Y", edgeLabel: null, parentId: "root", parentIndex: null }] }), { mode: "ask", activeNodeId: "n1", question: "what is X?" });
+    expect(s.pending?.question).toBe("why?");
+    expect(s.freeAnswer?.a).toBe("Because X.");
+    expect(s.nodes.find((n) => n.label === "Y")?.parentId).toBe("root");
+  });
+});

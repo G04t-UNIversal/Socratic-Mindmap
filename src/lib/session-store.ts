@@ -51,6 +51,7 @@ export interface Session {
   pending: { nodeId: string; question: string; explanation?: string | null; visual?: Visual | null } | null;
   lastFeedback: { verdict: QA["verdict"]; text: string } | null;
   wrap: { summary: string; nextInquiry: string | null } | null;
+  freeAnswer?: { q: string; a: string; visual?: Visual | null; nodeId: string } | null;
 }
 
 interface StoreState {
@@ -242,10 +243,23 @@ export function recentExchanges(s: Session): string {
 export function applyTutor(
   s0: Session,
   out: TutorOutput,
-  ctx: { mode: string; activeNodeId?: string | undefined; answerNodeId?: string | undefined },
+  ctx: { mode: string; activeNodeId?: string | undefined; answerNodeId?: string | undefined; question?: string | undefined },
 ): Session {
   let s = s0;
   const exists = (id: string | null | undefined) => !!id && s.nodes.some((n) => n.id === id);
+  const conceptIds = (fallbackParent: string) => {
+    const ids: string[] = [];
+    for (const c of (out.concepts ?? []).slice(0, 8)) {
+      const viaIdx = c.parentIndex != null ? ids[c.parentIndex] : undefined;
+      const parent = viaIdx || (exists(c.parentId) ? c.parentId! : fallbackParent);
+      const dup = s.nodes.find((n) => n.parentId === parent && n.label.toLowerCase() === c.label.toLowerCase());
+      if (dup) { ids.push(dup.id); continue; }
+      const [id, s1] = addNode(s, parent, c.label, undefined, {}, c.edgeLabel);
+      s = id ? patchNode(s1, parent, { collapsed: false, ghost: false }) : s1;
+      ids.push(id);
+    }
+    return ids.filter(Boolean);
+  };
 
   if (out.restatedGoal) s = { ...s, restatedGoal: out.restatedGoal };
   if (out.criteria?.length) s = { ...s, criteria: out.criteria.slice(0, 4) };
@@ -256,6 +270,16 @@ export function applyTutor(
         (i) => i >= 0 && i < s.criteria.length,
       ),
     };
+
+  if (ctx.mode === "ask") {
+    const fb = exists(ctx.activeNodeId) ? ctx.activeNodeId! : "root";
+    const ids = conceptIds(fb);
+    const firstParent = ids[0] ? (s.nodes.find((n) => n.id === ids[0])?.parentId ?? fb) : fb;
+    return {
+      ...s,
+      freeAnswer: { q: ctx.question ?? "", a: out.explanation ?? out.feedback ?? "", visual: out.visual, nodeId: firstParent },
+    };
+  }
 
   // evaluation
   if (ctx.mode === "answer" && ctx.activeNodeId) {
@@ -276,6 +300,9 @@ export function applyTutor(
   } else {
     s = { ...s, lastFeedback: null };
   }
+
+  if (ctx.mode === "answer" || ctx.mode === "explain") conceptIds(ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root");
+  s = { ...s, freeAnswer: null };
 
   const fallback = ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root";
   const target = exists(out.targetNodeId) ? out.targetNodeId! : fallback;
