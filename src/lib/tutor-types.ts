@@ -1,8 +1,27 @@
-export type TutorMode = "start" | "next" | "focus" | "answer";
+export type TutorMode = "start" | "next" | "focus" | "answer" | "explain";
+
+export interface Visual {
+  kind: "formula" | "chart" | "molecule" | "image";
+  title: string;
+  /** LaTeX for formula (chemistry via \ce{}) */
+  tex: string | null;
+  /** molecule name or image search query */
+  query: string | null;
+  points: { x: number; y: number }[] | null;
+  xLabel: string | null;
+  yLabel: string | null;
+}
+
+export interface Intake {
+  level: "none" | "some" | "solid";
+  purpose: string;
+  focus: string;
+}
 
 export interface TutorInput {
   mode: TutorMode;
   goal: string;
+  intake?: string | undefined;
   criteria?: string[] | undefined;
   criteriaMet?: number[] | undefined;
   map?: string | undefined;
@@ -17,9 +36,12 @@ export interface TutorOutput {
   criteria: string[] | null;
   verdict: "correct" | "partial" | "incorrect" | null;
   feedback: string | null;
+  explanation: string | null;
+  visual: Visual | null;
   action: "ask" | "propose_branches" | "add_prerequisite" | "suggest_link" | "wrap_up";
   targetNodeId: string | null;
   newNodes: string[] | null;
+  edgeLabels: string[] | null;
   linkToId: string | null;
   question: string | null;
   criteriaMet: number[] | null;
