@@ -17,7 +17,7 @@ import { toast } from "sonner";
 import { Maximize2, Plus, Library, Sparkles, Loader2, ArrowRight, ChevronDown } from "lucide-react";
 import { tutorTurn } from "@/lib/tutor.functions";
 import type { Intake, TutorInput } from "@/lib/tutor-types";
-import { TutorPanel } from "./TutorPanel";
+import { AskBar, TutorPanel } from "./TutorPanel";
 import {
   useSessions,
   addNode,
@@ -267,7 +267,7 @@ function Inner({ sessionId }: { sessionId: string }) {
   }
 
   const ghosts = session.nodes.filter((n) => n.ghost);
-  const panelId = session.pending?.nodeId ?? selectedId;
+  const panelId = session.freeAnswer ? (selectedId ?? session.freeAnswer.nodeId) : (session.pending?.nodeId ?? selectedId);
   const panelNode = panelId ? (session.nodes.find((n) => n.id === panelId) ?? null) : null;
   const keepGoing = (goal: string) => {
     mut((s) => continueWithGoal(s, goal));
@@ -366,7 +366,10 @@ function Inner({ sessionId }: { sessionId: string }) {
               </button>
             </div>
           )}
-          {canContinue && (
+          {!busy && ghosts.length === 0 && !panelNode && session.criteria.length > 0 && (
+            <div className="w-full max-w-md"><AskBar onAsk={actions.freeAsk} /></div>
+          )}
+          {false && canContinue && (
             <button
               type="button"
               onClick={() => void run({ mode: "next" })}
