@@ -3,13 +3,13 @@ export type TutorMode = "start" | "next" | "focus" | "answer";
 export interface TutorInput {
   mode: TutorMode;
   goal: string;
-  criteria?: string[];
-  criteriaMet?: number[];
-  map?: string;
-  activeNodeId?: string;
-  question?: string;
-  answer?: string;
-  recent?: string;
+  criteria?: string[] | undefined;
+  criteriaMet?: number[] | undefined;
+  map?: string | undefined;
+  activeNodeId?: string | undefined;
+  question?: string | undefined;
+  answer?: string | undefined;
+  recent?: string | undefined;
 }
 
 export interface TutorOutput {

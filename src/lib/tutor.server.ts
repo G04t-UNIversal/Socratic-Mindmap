@@ -61,7 +61,7 @@ function describe(input: TutorInput) {
 }
 
 export async function runTutor(input: TutorInput): Promise<TutorResult> {
-  const apiKey = process.env.LOVABLE_API_KEY;
+  const apiKey = process.env["LOVABLE_API_KEY"];
   if (!apiKey) return { ok: false, status: 401, message: "AI is not configured." };
   const provider = createOpenAI({
     baseURL: BASE,
