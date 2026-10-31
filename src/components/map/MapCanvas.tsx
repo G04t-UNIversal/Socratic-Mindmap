@@ -14,7 +14,7 @@ import "@xyflow/react/dist/style.css";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Maximize2, Plus, Library, Sparkles, Loader2, ArrowRight, ChevronDown } from "lucide-react";
+import { Maximize2, Plus, Library, Loader2, ArrowRight, ChevronDown, StickyNote } from "lucide-react";
 import { tutorTurn } from "@/lib/tutor.functions";
 import { findExcerpts } from "@/lib/sources";
 import type { Intake, TutorInput } from "@/lib/tutor-types";
@@ -32,13 +32,20 @@ import {
   mapSummary,
   patchNode,
   recentExchanges,
+  patchCard,
+  removeCard,
+  type NodeKind,
   type Session,
 } from "@/lib/session-store";
 import { MapCtx, type MapActions } from "./map-context";
 import { ConceptNode, OrganicEdge, type ConceptData } from "./nodes";
+import { CARD_MIME, NoteNode, TutorBoxNode, type BoxData, type NoteData } from "./canvas-boxes";
+import { CardShelf } from "./CardShelf";
 import { cn } from "@/lib/utils";
 
-const nodeTypes = { concept: ConceptNode };
+const nodeTypes = { concept: ConceptNode, tutorbox: TutorBoxNode, note: NoteNode };
+/** how far right of a node's centre the tutor box starts */
+const BOX_OFFSET: Record<NodeKind, number> = { root: 165, trunk: 130, branch: 115, leaf: 105, prereq: 115, answer: 125 };
 const edgeTypes = { organic: OrganicEdge };
 
 export function MapCanvas({ sessionId }: { sessionId: string }) {
@@ -59,6 +66,9 @@ function Inner({ sessionId }: { sessionId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditing] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<Set<string> | null>(null);
+  const [thinkingOn, setThinkingOn] = useState<string | null>(null);
+  const [boxFolded, setBoxFolded] = useState(false);
+  const [shelfOpen, setShelfOpen] = useState(false);
   const started = useRef(false);
 
   const get = () => useSessions.getState().sessions[sessionId];
@@ -69,6 +79,7 @@ function Inner({ sessionId }: { sessionId: string }) {
       const s = get();
       if (!s) return;
       setBusy(true);
+      setThinkingOn(input.activeNodeId && s.nodes.some((n) => n.id === input.activeNodeId) ? input.activeNodeId : null);
       try {
         const nodeLabel = s.nodes.find((n) => n.id === input.activeNodeId)?.label ?? "";
         const excerpts = s.sources?.length
@@ -93,12 +104,13 @@ function Inner({ sessionId }: { sessionId: string }) {
           toast.error(res.message);
           return;
         }
-        mut((cur) => applyTutor(cur, res.data, { mode: input.mode, activeNodeId: input.activeNodeId, answerNodeId, question }));
+        mut((cur) => applyTutor(cur, res.data, { mode: input.mode, activeNodeId: input.activeNodeId, answerNodeId, question: question ?? input.question, answer: input.answer }));
       } catch (e) {
         console.error(e);
         toast.error("Couldn't reach the tutor. Try again.");
       } finally {
         setBusy(false);
+        setThinkingOn(null);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -178,10 +190,23 @@ function Inner({ sessionId }: { sessionId: string }) {
         const s = get();
         if (!s) return;
         mut((cur) => ({ ...cur, freeAnswer: null }));
-        if (s.pending) setSelectedId(s.pending.nodeId);
+        if (s.pending) setBoxFolded(false);
         else void run({ mode: "next" });
       },
       closeFree: () => mut((cur) => ({ ...cur, freeAnswer: null })),
+      toggleBoxFold: () => setBoxFolded((f) => !f),
+      placeCard: (id, pos) =>
+        mut((s) => {
+          const c = s.cards?.find((x) => x.id === id);
+          if (!c) return s;
+          if (pos) return patchCard(s, id, { placed: pos, folded: false });
+          const n = s.nodes.find((x) => x.id === c.nodeId) ?? s.nodes[0];
+          const already = (s.cards ?? []).filter((x) => x.placed && x.nodeId === c.nodeId).length;
+          return patchCard(s, id, { placed: { x: (n?.x ?? 0) + 140 + already * 30, y: (n?.y ?? 0) + 90 + already * 40 }, folded: false });
+        }),
+      unplaceCard: (id) => mut((s) => patchCard(s, id, { placed: null })),
+      toggleCardFold: (id) => mut((s) => patchCard(s, id, { folded: !s.cards?.find((c) => c.id === id)?.folded })),
+      deleteCard: (id) => mut((s) => removeCard(s, id)),
       dismiss: () =>
         mut((s) => {
           if (!s.pending) return s;
@@ -225,6 +250,45 @@ function Inner({ sessionId }: { sessionId: string }) {
           asking: session.pending?.nodeId === n.id,
         } satisfies ConceptData,
       }));
+    // tutor box floats next to the concept being taught
+    const anchorId = busy ? thinkingOn : (session.freeAnswer?.nodeId ?? session.pending?.nodeId ?? null);
+    const anchor = anchorId ? session.nodes.find((n) => n.id === anchorId) : undefined;
+    if (anchor) {
+      let box: BoxData | null = null;
+      if (busy) box = { kind: "thinking", label: anchor.label };
+      else if (session.freeAnswer)
+        box = { kind: "free", label: anchor.label, q: session.freeAnswer.q, a: session.freeAnswer.a, visual: session.freeAnswer.visual ?? null, folded: boxFolded, hasPending: !!session.pending };
+      else if (session.pending)
+        box = {
+          kind: "ask",
+          label: anchor.label,
+          question: session.pending.question,
+          explanation: session.pending.explanation ?? anchor.explanation ?? null,
+          visual: session.pending.visual ?? anchor.visual ?? null,
+          feedback: session.lastFeedback,
+          folded: boxFolded,
+        };
+      if (box)
+        nodes.push({
+          id: "__tutor",
+          type: "tutorbox",
+          position: { x: anchor.x + BOX_OFFSET[anchor.kind] + (anchor.detail ? 15 : 0), y: anchor.y },
+          origin: [0, 0.5],
+          draggable: false,
+          selectable: false,
+          zIndex: 1000,
+          data: box,
+        });
+    }
+    const visibleIds = new Set(nodes.map((n) => n.id));
+    const noteEdges: Edge[] = [];
+    for (const c of session.cards ?? []) {
+      if (!c.placed) continue;
+      const label = session.nodes.find((n) => n.id === c.nodeId)?.label ?? "";
+      nodes.push({ id: `card:${c.id}`, type: "note", position: c.placed, zIndex: 500, selectable: false, data: { card: c, label } satisfies NoteData });
+      if (visibleIds.has(c.nodeId))
+        noteEdges.push({ id: `ce-${c.id}`, source: c.nodeId, target: `card:${c.id}`, type: "organic", selectable: false, data: { kind: "note", depth: 3, label: null } });
+    }
     const edges: Edge[] = session.edges
       .filter((e) => !hidden.has(e.source) && !hidden.has(e.target))
       .map((e) => ({
@@ -235,8 +299,8 @@ function Inner({ sessionId }: { sessionId: string }) {
         selectable: false,
         data: { kind: e.kind, depth: dOf(e.source), label: e.label ?? null },
       }));
-    return { nodes, edges };
-  }, [session, selectedId, highlight]);
+    return { nodes, edges: [...edges, ...noteEdges] };
+  }, [session, selectedId, highlight, busy, thinkingOn, boxFolded]);
 
   const [rfNodes, setRfNodes] = useState<Node[]>([]);
   useEffect(() => {
@@ -254,13 +318,15 @@ function Inner({ sessionId }: { sessionId: string }) {
   }, []);
 
   // pan to the active question
-  const pendingId = session?.pending?.nodeId;
+  const boxAnchor = session?.freeAnswer?.nodeId ?? session?.pending?.nodeId;
+  const boxKey = session?.freeAnswer?.q ?? session?.pending?.question;
   useEffect(() => {
-    if (!pendingId) return;
-    const n = get()?.nodes.find((x) => x.id === pendingId);
-    if (n) rf.setCenter(n.x + 120, n.y, { zoom: Math.max(rf.getZoom(), 0.85), duration: 600 });
+    setBoxFolded(false);
+    if (!boxAnchor) return;
+    const n = get()?.nodes.find((x) => x.id === boxAnchor);
+    if (n) rf.setCenter(n.x + BOX_OFFSET[n.kind] + 160, n.y + 40, { zoom: Math.max(rf.getZoom(), 0.85), duration: 600 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingId, session?.pending?.question]);
+  }, [boxAnchor, boxKey]);
 
   if (!session) {
     return (
@@ -280,7 +346,7 @@ function Inner({ sessionId }: { sessionId: string }) {
   }
 
   const ghosts = session.nodes.filter((n) => n.ghost);
-  const panelId = session.freeAnswer ? (selectedId ?? session.freeAnswer.nodeId) : (session.pending?.nodeId ?? selectedId);
+  const panelId = selectedId;
   const panelNode = panelId ? (session.nodes.find((n) => n.id === panelId) ?? null) : null;
   const keepGoing = (goal: string) => {
     mut((s) => continueWithGoal(s, goal));
@@ -296,7 +362,22 @@ function Inner({ sessionId }: { sessionId: string }) {
 
   return (
     <MapCtx.Provider value={actions}>
-      <div className="paper relative h-screen w-full overflow-hidden">
+      <div
+        className="paper relative h-screen w-full overflow-hidden"
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes(CARD_MIME)) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+          }
+        }}
+        onDrop={(e) => {
+          const id = e.dataTransfer.getData(CARD_MIME);
+          if (!id) return;
+          e.preventDefault();
+          const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+          actions.placeCard(id, { x: p.x - 125, y: p.y - 20 });
+        }}
+      >
         <ReactFlow
           nodes={rfNodes}
           edges={derived.edges}
@@ -309,6 +390,7 @@ function Inner({ sessionId }: { sessionId: string }) {
             setEditing(null);
           }}
           onNodeDragStop={(_, n) => {
+            if (n.type === "note") mut((s) => patchCard(s, n.id.slice(5), { placed: { x: n.position.x, y: n.position.y } }));
             if (n.type !== "concept") return;
             mut((s) => patchNode(s, n.id, { x: n.position.x, y: n.position.y }));
           }}
@@ -337,20 +419,32 @@ function Inner({ sessionId }: { sessionId: string }) {
           session={session}
           node={panelNode}
           busy={busy}
-          onAnswer={actions.answer}
-          onExplain={actions.explain}
           onAsk={actions.askAbout}
           onFreeAsk={actions.freeAsk}
-          onResume={actions.resume}
-          onCloseFree={actions.closeFree}
-          onClose={() => {
-            if (session.pending) actions.dismiss();
-            setSelectedId(null);
-          }}
+          onClose={() => setSelectedId(null)}
         />
+        {shelfOpen && (
+          <CardShelf
+            session={session}
+            onClose={() => setShelfOpen(false)}
+            onPlace={(id) => actions.placeCard(id)}
+            onUnplace={actions.unplaceCard}
+            onDelete={actions.deleteCard}
+          />
+        )}
 
         {/* Toolbar */}
         <div className="absolute bottom-5 left-5 flex flex-col gap-1.5 rounded-2xl border bg-card/90 p-1.5 shadow-paper backdrop-blur">
+          <IconBtn label="Conversation cards" onClick={() => setShelfOpen((o) => !o)}>
+            <span className="relative">
+              <StickyNote className="h-4 w-4" />
+              {(session.cards?.length ?? 0) > 0 && (
+                <span className="absolute -right-2.5 -top-2 min-w-4 rounded-full bg-primary px-1 text-[9px] font-bold leading-4 text-primary-foreground">
+                  {session.cards!.length}
+                </span>
+              )}
+            </span>
+          </IconBtn>
           <IconBtn label="Fit view" onClick={() => rf.fitView({ padding: 0.3, duration: 500 })}>
             <Maximize2 className="h-4 w-4" />
           </IconBtn>
@@ -372,7 +466,7 @@ function Inner({ sessionId }: { sessionId: string }) {
 
         {/* Center action strip */}
         <div className={cn("absolute inset-x-0 bottom-6 flex justify-center px-4 md:pr-[390px]", panelNode && "max-md:hidden")}>
-          {busy && !panelNode && (
+          {busy && !panelNode && !thinkingOn && (
             <div className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-paper">
               <Loader2 className="h-4 w-4 animate-spin text-primary" />
               {session.criteria.length === 0 ? "Sketching the big picture…" : "Thinking…"}

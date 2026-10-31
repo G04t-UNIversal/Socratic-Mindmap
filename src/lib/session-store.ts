@@ -25,6 +25,23 @@ export interface MNode {
   questions: QA[];
   explanation?: string | null;
   visual?: Visual | null;
+  /** one informative sentence shown under lower-level concept labels */
+  detail?: string | null;
+}
+
+/** A saved exchange. Lives on the side shelf; `placed` puts it on the canvas as a note. */
+export interface Card {
+  id: string;
+  kind: "lesson" | "answer" | "explain" | "ask";
+  nodeId: string;
+  q: string | null;
+  you?: string | null;
+  a: string;
+  verdict?: QA["verdict"];
+  visual?: Visual | null;
+  createdAt: number;
+  placed?: { x: number; y: number } | null;
+  folded?: boolean;
 }
 
 export interface MEdge {
@@ -59,6 +76,7 @@ export interface Session {
   sources?: { name: string; pages: number }[];
   /** chapter list / headings of uploaded sources */
   outline?: string | null;
+  cards?: Card[];
 }
 
 export interface Focus {
@@ -211,6 +229,49 @@ export function patchNode(s: Session, id: string, patch: Partial<MNode>): Sessio
   return { ...s, nodes: s.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) };
 }
 
+const normLabel = (t: string) => {
+  const k = t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return k.length > 3 && k.endsWith("s") ? k.slice(0, -1) : k;
+};
+
+/**
+ * Is `label` already on the map relative to `parentId`?
+ * "ancestor" = parent itself or any node above it (the Interference → Interference bug),
+ * "sibling" = same parent, "elsewhere" = another branch.
+ */
+export function findSameConcept(
+  s: Session,
+  parentId: string,
+  label: string,
+): { id: string; rel: "ancestor" | "sibling" | "elsewhere" } | null {
+  const k = normLabel(label);
+  if (!k) return null;
+  let cur = s.nodes.find((n) => n.id === parentId);
+  for (let guard = 0; cur && guard < 200; guard++) {
+    if (normLabel(cur.label) === k) return { id: cur.id, rel: "ancestor" };
+    const pid: string | null = cur.parentId;
+    cur = pid ? s.nodes.find((n) => n.id === pid) : undefined;
+  }
+  const hit = s.nodes.find((n) => n.kind !== "answer" && normLabel(n.label) === k);
+  if (!hit) return null;
+  return { id: hit.id, rel: hit.parentId === parentId ? "sibling" : "elsewhere" };
+}
+
+export function addCard(s: Session, card: Omit<Card, "id" | "createdAt">, now = Date.now()): Session {
+  if (!card.a?.trim()) return s;
+  const cards = s.cards ?? [];
+  const max = cards.reduce((m, c) => Math.max(m, Number(c.id.slice(1)) || 0), 0);
+  return { ...s, cards: [...cards, { ...card, id: `c${max + 1}`, createdAt: now }] };
+}
+
+export function patchCard(s: Session, id: string, patch: Partial<Card>): Session {
+  return { ...s, cards: (s.cards ?? []).map((c) => (c.id === id ? { ...c, ...patch } : c)) };
+}
+
+export function removeCard(s: Session, id: string): Session {
+  return { ...s, cards: (s.cards ?? []).filter((c) => c.id !== id) };
+}
+
 export function descendants(s: Session, id: string): Set<string> {
   const out = new Set<string>();
   const walk = (pid: string) => {
@@ -268,18 +329,37 @@ export function recentExchanges(s: Session): string {
 export function applyTutor(
   s0: Session,
   out: TutorOutput,
-  ctx: { mode: string; activeNodeId?: string | undefined; answerNodeId?: string | undefined; question?: string | undefined },
+  ctx: {
+    mode: string;
+    activeNodeId?: string | undefined;
+    answerNodeId?: string | undefined;
+    question?: string | undefined;
+    answer?: string | undefined;
+  },
 ): Session {
   let s = s0;
   const exists = (id: string | null | undefined) => !!id && s.nodes.some((n) => n.id === id);
   const conceptIds = (fallbackParent: string) => {
     const ids: string[] = [];
-    for (const c of (out.concepts ?? []).slice(0, 8)) {
+    for (const c of (out.concepts ?? []).slice(0, 10)) {
       const viaIdx = c.parentIndex != null ? ids[c.parentIndex] : undefined;
       const parent = viaIdx || (exists(c.parentId) ? c.parentId! : fallbackParent);
-      const dup = s.nodes.find((n) => n.parentId === parent && n.label.toLowerCase() === c.label.toLowerCase());
-      if (dup) { ids.push(dup.id); continue; }
-      const [id, s1] = addNode(s, parent, c.label, undefined, {}, c.edgeLabel);
+      const label = c.label.trim();
+      if (!label) { ids.push(""); continue; }
+      const same = findSameConcept(s, parent, label);
+      if (same) {
+        // never a child named like its parent/ancestor/sibling: reuse the existing node
+        if (same.rel === "elsewhere") {
+          const eid = `l-${parent}-${same.id}`;
+          const linked = s.edges.some((e) => (e.source === parent && e.target === same.id) || (e.source === same.id && e.target === parent));
+          if (!linked) s = { ...s, edges: [...s.edges, { id: eid, source: parent, target: same.id, kind: "link", label: c.edgeLabel ?? null }] };
+        }
+        const node = s.nodes.find((n) => n.id === same.id);
+        if (c.detail && node && !node.detail && node.kind !== "root") s = patchNode(s, same.id, { detail: c.detail });
+        ids.push(same.id);
+        continue;
+      }
+      const [id, s1] = addNode(s, parent, label, undefined, { detail: c.detail ?? null }, c.edgeLabel);
       s = id ? patchNode(s1, parent, { collapsed: false, ghost: false }) : s1;
       ids.push(id);
     }
@@ -300,9 +380,11 @@ export function applyTutor(
     const fb = exists(ctx.activeNodeId) ? ctx.activeNodeId! : "root";
     const ids = conceptIds(fb);
     const firstParent = ids[0] ? (s.nodes.find((n) => n.id === ids[0])?.parentId ?? fb) : fb;
+    const a = out.explanation ?? out.feedback ?? "";
+    s = addCard(s, { kind: "ask", nodeId: firstParent, q: ctx.question ?? null, a, visual: out.visual });
     return {
       ...s,
-      freeAnswer: { q: ctx.question ?? "", a: out.explanation ?? out.feedback ?? "", visual: out.visual, nodeId: firstParent },
+      freeAnswer: { q: ctx.question ?? "", a, visual: out.visual, nodeId: firstParent },
     };
   }
 
@@ -330,6 +412,13 @@ export function applyTutor(
     conceptIds(ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root");
   s = { ...s, freeAnswer: null };
 
+  if (ctx.mode === "answer" && ctx.activeNodeId && exists(ctx.activeNodeId)) {
+    const a = [out.feedback, out.explanation].filter(Boolean).join(" ");
+    s = addCard(s, { kind: "answer", nodeId: ctx.activeNodeId, q: ctx.question ?? null, you: ctx.answer ?? null, a, verdict: out.verdict, visual: out.visual });
+  }
+  if (ctx.mode === "explain" && ctx.activeNodeId && exists(ctx.activeNodeId))
+    s = addCard(s, { kind: "explain", nodeId: ctx.activeNodeId, q: ctx.question ?? null, a: out.explanation ?? "", visual: out.visual });
+
   const fallback = ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root";
   const target = exists(out.targetNodeId) ? out.targetNodeId! : fallback;
   let askOn = target;
@@ -337,7 +426,13 @@ export function applyTutor(
   switch (out.action) {
     case "propose_branches": {
       const ids: string[] = [];
-      for (const [i, label] of (out.newNodes ?? []).slice(0, 5).entries()) {
+      for (const [i, raw] of (out.newNodes ?? []).slice(0, 6).entries()) {
+        const label = raw.trim();
+        const same = label ? findSameConcept(s, target, label) : null;
+        if (!label || same) {
+          if (same && same.rel !== "ancestor") ids.push(same.id);
+          continue;
+        }
         const [id, s1] = addNode(s, target, label, undefined, { ghost: ctx.mode === "start" }, out.edgeLabels?.[i]);
         s = s1;
         if (id) ids.push(id);
@@ -348,7 +443,9 @@ export function applyTutor(
     case "add_prerequisite": {
       const label = out.newNodes?.[0];
       const t = s.nodes.find((n) => n.id === target);
-      if (label && t) {
+      const same = label ? findSameConcept(s, target, label) : null;
+      if (same && same.rel !== "ancestor") askOn = same.id;
+      if (label && t && !same) {
         const [id, s1] = nextId(s);
         const root = s1.nodes.find((n) => n.kind === "root") ?? t;
         const ang = Math.atan2(t.y - root.y, t.x - root.x) + Math.PI * 0.7;
@@ -399,6 +496,10 @@ export function applyTutor(
       visual: out.visual ?? cur?.visual ?? null,
     });
   }
+  if ((ctx.mode === "focus" || ctx.mode === "next" || ctx.mode === "session") && out.explanation && exists(askOn))
+    s = addCard(s, { kind: "lesson", nodeId: askOn, q: null, a: out.explanation, visual: out.visual });
+
+
 
   if (out.question && ctx.mode !== "start" && ctx.mode !== "plan_subject") {
     const n = s.nodes.find((x) => x.id === askOn);

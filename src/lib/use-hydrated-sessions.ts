@@ -3,9 +3,9 @@ import { useSessions } from "./session-store";
 
 /** Loads saved maps from this browser after the page hydrates. */
 export function useHydratedSessions() {
-  const [ready, setReady] = useState(() => useSessions.persist.hasHydrated());
+  const [ready, setReady] = useState(() => useSessions.persist?.hasHydrated() ?? false);
   useEffect(() => {
-    if (useSessions.persist.hasHydrated()) {
+    if (!useSessions.persist || useSessions.persist.hasHydrated()) {
       setReady(true);
       return;
     }

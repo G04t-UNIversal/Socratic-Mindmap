@@ -30,7 +30,15 @@ const schema = z.object({
   linkToId: z.string().nullable(),
   question: z.string().nullable(),
   concepts: z
-    .array(z.object({ label: z.string(), edgeLabel: z.string().nullable(), parentId: z.string().nullable(), parentIndex: z.number().nullable() }))
+    .array(
+      z.object({
+        label: z.string(),
+        detail: z.string().nullable(),
+        edgeLabel: z.string().nullable(),
+        parentId: z.string().nullable(),
+        parentIndex: z.number().nullable(),
+      }),
+    )
     .nullable(),
   criteriaMet: z.array(z.number()).nullable(),
   summary: z.string().nullable(),
@@ -49,6 +57,7 @@ Structure:
 - Trunk (big picture) before branches before leaves. Stay anchored to the current focus goal.
 - If SOURCE EXCERPTS are given (the learner's textbook/notes), base teaching on them, use their terms and notation, and cite pages like "(p. 42)". If the learner is preparing for an exam, favour exam-style checks and worked examples.
 - Node labels are 1-4 words. For every new node give an "edgeLabels" entry (same order as newNodes): a 1-3 word relationship from parent to child, e.g. "type of", "requires", "example", "causes", "step 1", "part of".
+- NO DUPLICATES (hard rule): never create a node whose name equals or rephrases its parent, any ancestor, a sibling, or any node already on the MAP. A child must BREAK ITS PARENT DOWN into parts, types, steps, mechanisms, properties, conditions or examples. Wrong: "Interference" under "Interference". Right: "Constructive interference", "Destructive interference", "Phase difference" under "Interference".
 - "explanation", "question" and "feedback" are plain text shown as-is: NEVER use LaTeX or backslashes there; write math inline like [[3, 1], [2, 4]] or 3·4 − 1·2. Put real formulas in "visual".
 Visuals (important for chemistry, physics, math, biology):
 - Attach "visual" whenever a picture/formula helps:
@@ -58,7 +67,8 @@ Visuals (important for chemistry, physics, math, biology):
   - image: query = a short Wikimedia Commons search phrase for a real diagram/photo (e.g. "Bohr model diagram").
   Accuracy matters: only include data you are confident about.
 Growing the map (CRITICAL):
-- The map shows KNOWLEDGE, never the learner's words. After every answer/explain/ask turn, put the real sub-concepts you just taught or the learner just showed into "concepts" (2-6 items): label 1-4 words, edgeLabel = relationship, parentId = the existing node it belongs under, OR parentIndex = index of an earlier entry in this same concepts array to nest a detail under it (e.g. "Lewis" then "electron-pair acceptor" with parentIndex 0). Do not duplicate labels already on the map. Use concepts instead of newNodes except for "propose_branches" and "add_prerequisite".
+- The map shows KNOWLEDGE, never the learner's words. After every answer/explain/ask turn, put the real sub-concepts you just taught or the learner just showed into "concepts" (2-8 items; prefer a rich tree where important ideas get 2-3 children): label 1-4 words, edgeLabel = relationship, parentId = the existing node it belongs under, OR parentIndex = index of an earlier entry in this same concepts array to nest a detail under it (e.g. "Lewis acid" then "BF3 example" with parentIndex 0). Do not duplicate labels already on the map.
+- "detail": lower-level concepts (details, mechanisms, conditions, formulas, examples, i.e. anything nested under a branch) MUST carry one informative recall sentence (8-22 words, plain text), e.g. label "Lewis acid", detail "Accepts an electron pair to form a bond, e.g. BF3 or Al3+." Big-picture trunk/branch concepts directly under the root use detail null. Use concepts instead of newNodes except for "propose_branches" and "add_prerequisite".
 Evaluating answers:
 - verdict correct/partial/incorrect; feedback = 1 warm sentence (what is right + the gap). For partial/incorrect, the explanation should clarify the gap.
 - If confused about a fundamental, use "add_prerequisite": newNodes = [one prerequisite label], edgeLabels = ["needed for"], targetNodeId = the node it supports.
@@ -94,7 +104,7 @@ function describe(input: TutorInput) {
     );
   if (input.mode === "session")
     lines.push(
-      "Task: the learner STARTS A FOCUS SESSION on GOAL (ACTIVE NODE, if given, is where it belongs). restatedGoal = one line tailored to the profile, criteria = 2-4 concrete 'done when' checks. If the goal has no fitting node, add one with concepts (parentId = best existing node or 'root'). Then teach: explanation + one check question, action 'ask' with targetNodeId = the node being taught (it may be a node you add via propose_branches instead). verdict null.",
+      "Task: the learner STARTS A FOCUS SESSION on GOAL (ACTIVE NODE, if given, is where it belongs). restatedGoal = one line tailored to the profile, criteria = 2-4 concrete 'done when' checks. If an existing node already matches the goal (often the ACTIVE NODE), teach on THAT node and add its sub-parts as concepts under it; never add another node with the same name. Only if nothing fits, add ONE node for the goal with concepts (parentId = best existing node or 'root'). Then teach: explanation + one check question, action 'ask' with targetNodeId = the node being taught (it may be a node you add via propose_branches instead). verdict null.",
     );
   if (input.mode === "next")
     lines.push("Task: pick the best node to explore next (trunk first), explain it, and ask one check question. verdict null.");

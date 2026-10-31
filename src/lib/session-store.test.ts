@@ -116,3 +116,39 @@ describe("v3 concepts and free questions", () => {
     expect(s.nodes.find((n) => n.label === "Y")?.parentId).toBe("root");
   });
 });
+
+describe("v5 no duplicate branches, informative leaves, cards", () => {
+  it("a concept named like its parent is never added as its child", () => {
+    const b = base();
+    b.nodes[1] = { ...b.nodes[1]!, label: "Interference" };
+    const s = applyTutor(b, out({ concepts: [{ label: "interference", edgeLabel: "shapes", parentId: "n1", parentIndex: null }] }), { mode: "session", activeNodeId: "n1" });
+    expect(s.nodes.filter((n) => n.label.toLowerCase() === "interference").length).toBe(1);
+    expect(s.nodes.length).toBe(2);
+  });
+  it("a concept matching any ancestor (not just the parent) is rejected, its details go under the ancestor", () => {
+    const b = base();
+    b.nodes[1] = { ...b.nodes[1]!, label: "Interference" };
+    const s = applyTutor(b, out({ concepts: [
+      { label: "Phase", edgeLabel: null, parentId: "n1", parentIndex: null },
+      { label: "Interferences", edgeLabel: null, parentId: null, parentIndex: 0 },
+    ] }), { mode: "answer", activeNodeId: "n1" });
+    expect(s.nodes.filter((n) => /interference/i.test(n.label)).length).toBe(1);
+  });
+  it("proposed branches skip labels equal to the target's ancestors", () => {
+    const b = base();
+    b.nodes[1] = { ...b.nodes[1]!, label: "Interference" };
+    const s = applyTutor(b, out({ action: "propose_branches", newNodes: ["Interference", "Phase"], targetNodeId: "n1" }), { mode: "next" });
+    expect(s.nodes.map((n) => n.label)).toEqual(["g", "Interference", "Phase"]);
+  });
+  it("lower-level concepts keep their informative detail sentence", () => {
+    const s = applyTutor(base(), out({ concepts: [{ label: "Lewis acid", detail: "Accepts an electron pair, e.g. BF3.", edgeLabel: "type of", parentId: "n1", parentIndex: null }] }), { mode: "answer", activeNodeId: "n1" });
+    expect(s.nodes.find((n) => n.label === "Lewis acid")?.detail).toBe("Accepts an electron pair, e.g. BF3.");
+  });
+  it("every exchange is saved as a card (answer and free question)", () => {
+    let s = applyTutor(base(), out({ verdict: "correct", feedback: "Nice.", explanation: "More." }), { mode: "answer", activeNodeId: "n1", question: "why?", answer: "because" });
+    s = applyTutor(s, out({ explanation: "X is Y." }), { mode: "ask", activeNodeId: "n1", question: "what is X?" });
+    expect(s.cards?.map((c) => c.kind)).toEqual(["answer", "ask"]);
+    expect(s.cards?.[0]?.you).toBe("because");
+    expect(s.cards?.[1]?.a).toBe("X is Y.");
+  });
+});
