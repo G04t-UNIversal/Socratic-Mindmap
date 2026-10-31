@@ -152,3 +152,28 @@ describe("v5 no duplicate branches, informative leaves, cards", () => {
     expect(s.cards?.[1]?.a).toBe("X is Y.");
   });
 });
+
+describe("keeping the map essential", () => {
+  const c = (label: string, parentIndex: number | null = null, detail: string | null = "d") => ({ label, detail, edgeLabel: null, parentId: "n1", parentIndex });
+  it("an answer turn adds at most 2 new nodes", () => {
+    const s = applyTutor(base(), out({ concepts: [c("A"), c("B"), c("C"), c("D")] }), { mode: "answer", activeNodeId: "n1" });
+    expect(s.nodes.length).toBe(4);
+  });
+  it("an analogy is one node, refreshed in place, with nothing under it", () => {
+    let s = applyTutor(base(), out({ concepts: [c("Analogy: delivery truck"), c("Fuel weight", 0)] }), { mode: "answer", activeNodeId: "n1" });
+    s = applyTutor(s, out({ concepts: [c("analogy - route planning", null, "new map")] }), { mode: "answer", activeNodeId: "n1" });
+    const kids = s.nodes.filter((n) => n.parentId === "n1");
+    expect(kids.map((n) => n.label)).toEqual(["Analogy: route planning"]);
+    expect(kids[0]!.detail).toBe("new map");
+  });
+  it("repeating a concept refines its summary instead of adding a node", () => {
+    let s = applyTutor(base(), out({ concepts: [c("Cost", null, "old")] }), { mode: "answer", activeNodeId: "n1" });
+    s = applyTutor(s, out({ concepts: [c("Cost", null, "better")] }), { mode: "answer", activeNodeId: "n1" });
+    expect(s.nodes.filter((n) => n.label === "Cost").map((n) => n.detail)).toEqual(["better"]);
+  });
+  it("new sibling cards don't land on top of each other", () => {
+    const s = applyTutor(base(), out({ concepts: [c("P"), c("Q"), c("R")] }), { mode: "ask", activeNodeId: "n1" });
+    const [a, b2, d] = s.nodes.filter((n) => n.parentId === "n1");
+    for (const [p, q] of [[a!, b2!], [a!, d!], [b2!, d!]] as const) expect(Math.abs(p.x - q.x) > 200 || Math.abs(p.y - q.y) > 100).toBe(true);
+  });
+});
