@@ -240,7 +240,7 @@ export function addNode(
   if (!parent) return ["", s];
   const [id, s1] = nextId(s);
   const k = kind ?? childKind(parent);
-  const pos = placeChild(s1, parent, k);
+  const pos = placeChild(s1, parent, k, !!extra.detail);
   const node: MNode = {
     id,
     label,
