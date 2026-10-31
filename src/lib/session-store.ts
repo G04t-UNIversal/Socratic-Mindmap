@@ -329,18 +329,37 @@ export function recentExchanges(s: Session): string {
 export function applyTutor(
   s0: Session,
   out: TutorOutput,
-  ctx: { mode: string; activeNodeId?: string | undefined; answerNodeId?: string | undefined; question?: string | undefined },
+  ctx: {
+    mode: string;
+    activeNodeId?: string | undefined;
+    answerNodeId?: string | undefined;
+    question?: string | undefined;
+    answer?: string | undefined;
+  },
 ): Session {
   let s = s0;
   const exists = (id: string | null | undefined) => !!id && s.nodes.some((n) => n.id === id);
   const conceptIds = (fallbackParent: string) => {
     const ids: string[] = [];
-    for (const c of (out.concepts ?? []).slice(0, 8)) {
+    for (const c of (out.concepts ?? []).slice(0, 10)) {
       const viaIdx = c.parentIndex != null ? ids[c.parentIndex] : undefined;
       const parent = viaIdx || (exists(c.parentId) ? c.parentId! : fallbackParent);
-      const dup = s.nodes.find((n) => n.parentId === parent && n.label.toLowerCase() === c.label.toLowerCase());
-      if (dup) { ids.push(dup.id); continue; }
-      const [id, s1] = addNode(s, parent, c.label, undefined, {}, c.edgeLabel);
+      const label = c.label.trim();
+      if (!label) { ids.push(""); continue; }
+      const same = findSameConcept(s, parent, label);
+      if (same) {
+        // never a child named like its parent/ancestor/sibling: reuse the existing node
+        if (same.rel === "elsewhere") {
+          const eid = `l-${parent}-${same.id}`;
+          const linked = s.edges.some((e) => (e.source === parent && e.target === same.id) || (e.source === same.id && e.target === parent));
+          if (!linked) s = { ...s, edges: [...s.edges, { id: eid, source: parent, target: same.id, kind: "link", label: c.edgeLabel ?? null }] };
+        }
+        const node = s.nodes.find((n) => n.id === same.id);
+        if (c.detail && node && !node.detail && node.kind !== "root") s = patchNode(s, same.id, { detail: c.detail });
+        ids.push(same.id);
+        continue;
+      }
+      const [id, s1] = addNode(s, parent, label, undefined, { detail: c.detail ?? null }, c.edgeLabel);
       s = id ? patchNode(s1, parent, { collapsed: false, ghost: false }) : s1;
       ids.push(id);
     }
@@ -361,9 +380,11 @@ export function applyTutor(
     const fb = exists(ctx.activeNodeId) ? ctx.activeNodeId! : "root";
     const ids = conceptIds(fb);
     const firstParent = ids[0] ? (s.nodes.find((n) => n.id === ids[0])?.parentId ?? fb) : fb;
+    const a = out.explanation ?? out.feedback ?? "";
+    s = addCard(s, { kind: "ask", nodeId: firstParent, q: ctx.question ?? null, a, visual: out.visual });
     return {
       ...s,
-      freeAnswer: { q: ctx.question ?? "", a: out.explanation ?? out.feedback ?? "", visual: out.visual, nodeId: firstParent },
+      freeAnswer: { q: ctx.question ?? "", a, visual: out.visual, nodeId: firstParent },
     };
   }
 
