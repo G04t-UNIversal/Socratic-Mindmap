@@ -16,3 +16,5 @@
 - The map holds concepts only (tutor `concepts` field); learner replies live in node history. Free questions use mode `ask` and keep `pending`.
 - A stored `Session` is a whole subject map (root = subject); study sprints are `focus` sessions inside it (`startFocus`/`endFocus` → `history`), so the map keeps growing instead of spawning new maps. Persist version bumps go through `migrateSession`.
 - Uploaded textbooks are extracted in the browser (pdfjs, lazy-loaded) and stored in IndexedDB via `src/lib/sources.ts`, because they exceed localStorage; each tutor turn sends only keyword-ranked page excerpts.
+- Dedupe concept labels in the store (`findSameConcept`: ancestor/sibling/elsewhere) as well as in the prompt, because the model sometimes names a child after its parent.
+- Live tutoring renders as an on-canvas React Flow node (`canvas-boxes.tsx`) next to the taught concept; the side panel only inspects nodes. Exchanges are saved as `session.cards` by `applyTutor` and can be placed on the canvas as note nodes.
