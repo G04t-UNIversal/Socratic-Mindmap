@@ -17,6 +17,12 @@ export interface MapActions {
   freeAsk: (text: string) => void;
   resume: () => void;
   closeFree: () => void;
+  /** fold/unfold the on-canvas tutor box */
+  toggleBoxFold: () => void;
+  placeCard: (id: string, pos?: { x: number; y: number }) => void;
+  unplaceCard: (id: string) => void;
+  toggleCardFold: (id: string) => void;
+  deleteCard: (id: string) => void;
 }
 
 export const MapCtx = createContext<MapActions | null>(null);
