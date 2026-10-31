@@ -18,3 +18,4 @@
 - Uploaded textbooks are extracted in the browser (pdfjs, lazy-loaded) and stored in IndexedDB via `src/lib/sources.ts`, because they exceed localStorage; each tutor turn sends only keyword-ranked page excerpts.
 - Dedupe concept labels in the store (`findSameConcept`: ancestor/sibling/elsewhere) as well as in the prompt, because the model sometimes names a child after its parent.
 - Live tutoring renders as an on-canvas React Flow node (`canvas-boxes.tsx`) next to the taught concept; the side panel only inspects nodes. Exchanges are saved as `session.cards` by `applyTutor` and can be placed on the canvas as note nodes.
+- The map stays a distilled study sheet: `applyTutor` caps new nodes per turn (`conceptCap`), keeps one "Analogy:" leaf per branch with no children, and refines repeated concepts' detail in place, because the model over-grows the map from multi-round dialogue. `placeChild` searches for a collision-free spot.
