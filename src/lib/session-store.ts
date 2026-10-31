@@ -175,7 +175,32 @@ export function childKind(parent: MNode): NodeKind {
   return "leaf";
 }
 
-export function placeChild(s: Session, parent: MNode, kind: NodeKind): { x: number; y: number } {
+/** Max NEW nodes one tutor turn may add (existing concepts can still be refined). */
+export function conceptCap(mode: string | undefined): number {
+  return mode === "plan_subject" ? 6 : mode === "ask" || mode === "session" ? 3 : 2;
+}
+export const isAnalogy = (label: string) => /^analog(y|ies)\b/i.test(label.trim());
+export const normalizeAnalogy = (label: string) => {
+  const rest = label.trim().replace(/^analog(y|ies)\s*[:\-–—]?\s*/i, "");
+  return rest ? `Analogy: ${rest}` : "Analogy";
+};
+
+// approximate card footprint, used to keep new cards from stacking
+const FOOT: Record<NodeKind, [number, number]> = {
+  root: [300, 110], trunk: [230, 70], branch: [200, 56], leaf: [180, 44], prereq: [200, 56], answer: [230, 50],
+};
+function footprint(n: { kind: NodeKind; detail?: string | null }): [number, number] {
+  const [w, h] = FOOT[n.kind];
+  return n.detail && n.kind !== "root" ? [250, h + 60] : [w, h];
+}
+function collides(s: Session, p: { x: number; y: number }, size: [number, number]): boolean {
+  return s.nodes.some((n) => {
+    const [w, h] = footprint(n);
+    return Math.abs(n.x - p.x) < (w + size[0]) / 2 + 24 && Math.abs(n.y - p.y) < (h + size[1]) / 2 + 20;
+  });
+}
+
+export function placeChild(s: Session, parent: MNode, kind: NodeKind, detailed = false): { x: number; y: number } {
   const siblings = s.nodes.filter((n) => n.parentId === parent.id);
   const idx = siblings.length;
   if (parent.kind === "root") {
@@ -186,10 +211,21 @@ export function placeChild(s: Session, parent: MNode, kind: NodeKind): { x: numb
   const root = s.nodes.find((n) => n.kind === "root") ?? parent;
   let base = Math.atan2(parent.y - root.y, parent.x - root.x);
   if (parent.x === root.x && parent.y === root.y) base = 0;
-  const step = kind === "answer" ? 0.55 : 0.5;
-  const angle = base + (SPREAD[idx % SPREAD.length] ?? 0) * step;
-  const r = RADIUS[kind] + Math.floor(idx / SPREAD.length) * 60;
-  return { x: parent.x + Math.cos(angle) * r, y: parent.y + Math.sin(angle) * r };
+  const size = footprint({ kind, detail: detailed ? "x" : null });
+  const baseR = RADIUS[kind] + (detailed ? 110 : 40);
+  // search outward around the parent's outward direction for a free spot
+  let first: { x: number; y: number } | null = null;
+  for (let ring = 0; ring < 6; ring++) {
+    const r = baseR + ring * 110;
+    const step = Math.min(0.55, (size[1] + 40) / r + 0.12);
+    for (let k = 0; k < SPREAD.length; k++) {
+      const angle = base + (SPREAD[(idx + k) % SPREAD.length] ?? 0) * step;
+      const p = { x: parent.x + Math.cos(angle) * r, y: parent.y + Math.sin(angle) * r };
+      first ??= p;
+      if (!collides(s, p, size)) return p;
+    }
+  }
+  return first ?? { x: parent.x + baseR, y: parent.y };
 }
 
 export function addNode(
