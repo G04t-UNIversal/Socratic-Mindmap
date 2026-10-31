@@ -18,7 +18,7 @@ export function CardShelf({ session, onClose, onPlace, onUnplace, onDelete }: Pr
   const [open, setOpen] = useState<string | null>(null);
   const label = (id: string) => session.nodes.find((n) => n.id === id)?.label ?? "Removed branch";
   return (
-    <aside className="bubble-in nowheel absolute inset-x-2 bottom-2 z-30 flex max-h-[55vh] flex-col overflow-hidden rounded-2xl border bg-card shadow-bubble md:inset-x-auto md:bottom-[170px] md:left-4 md:top-16 md:max-h-none md:w-[300px]">
+    <aside className="bubble-in nowheel absolute inset-x-2 bottom-2 z-30 flex max-h-[55vh] flex-col overflow-hidden rounded-2xl border bg-card shadow-bubble md:inset-x-auto md:bottom-[200px] md:left-4 md:top-16 md:max-h-none md:w-[300px]">
       <header className="flex items-start justify-between gap-2 border-b px-4 py-3">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">Conversation cards</p>
