@@ -25,6 +25,23 @@ export interface MNode {
   questions: QA[];
   explanation?: string | null;
   visual?: Visual | null;
+  /** one informative sentence shown under lower-level concept labels */
+  detail?: string | null;
+}
+
+/** A saved exchange. Lives on the side shelf; `placed` puts it on the canvas as a note. */
+export interface Card {
+  id: string;
+  kind: "lesson" | "answer" | "explain" | "ask";
+  nodeId: string;
+  q: string | null;
+  you?: string | null;
+  a: string;
+  verdict?: QA["verdict"];
+  visual?: Visual | null;
+  createdAt: number;
+  placed?: { x: number; y: number } | null;
+  folded?: boolean;
 }
 
 export interface MEdge {
@@ -59,6 +76,7 @@ export interface Session {
   sources?: { name: string; pages: number }[];
   /** chapter list / headings of uploaded sources */
   outline?: string | null;
+  cards?: Card[];
 }
 
 export interface Focus {
@@ -209,6 +227,49 @@ export function addNode(
 
 export function patchNode(s: Session, id: string, patch: Partial<MNode>): Session {
   return { ...s, nodes: s.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) };
+}
+
+const normLabel = (t: string) => {
+  const k = t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return k.length > 3 && k.endsWith("s") ? k.slice(0, -1) : k;
+};
+
+/**
+ * Is `label` already on the map relative to `parentId`?
+ * "ancestor" = parent itself or any node above it (the Interference → Interference bug),
+ * "sibling" = same parent, "elsewhere" = another branch.
+ */
+export function findSameConcept(
+  s: Session,
+  parentId: string,
+  label: string,
+): { id: string; rel: "ancestor" | "sibling" | "elsewhere" } | null {
+  const k = normLabel(label);
+  if (!k) return null;
+  let cur = s.nodes.find((n) => n.id === parentId);
+  for (let guard = 0; cur && guard < 200; guard++) {
+    if (normLabel(cur.label) === k) return { id: cur.id, rel: "ancestor" };
+    const pid: string | null = cur.parentId;
+    cur = pid ? s.nodes.find((n) => n.id === pid) : undefined;
+  }
+  const hit = s.nodes.find((n) => n.kind !== "answer" && normLabel(n.label) === k);
+  if (!hit) return null;
+  return { id: hit.id, rel: hit.parentId === parentId ? "sibling" : "elsewhere" };
+}
+
+export function addCard(s: Session, card: Omit<Card, "id" | "createdAt">, now = Date.now()): Session {
+  if (!card.a?.trim()) return s;
+  const cards = s.cards ?? [];
+  const max = cards.reduce((m, c) => Math.max(m, Number(c.id.slice(1)) || 0), 0);
+  return { ...s, cards: [...cards, { ...card, id: `c${max + 1}`, createdAt: now }] };
+}
+
+export function patchCard(s: Session, id: string, patch: Partial<Card>): Session {
+  return { ...s, cards: (s.cards ?? []).map((c) => (c.id === id ? { ...c, ...patch } : c)) };
+}
+
+export function removeCard(s: Session, id: string): Session {
+  return { ...s, cards: (s.cards ?? []).filter((c) => c.id !== id) };
 }
 
 export function descendants(s: Session, id: string): Set<string> {
