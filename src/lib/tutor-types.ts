@@ -61,6 +61,8 @@ export type TutorResult =
 
 export interface Concept {
   label: string;
+  /** one informative sentence for lower-level concepts (null for big-picture ones) */
+  detail?: string | null;
   edgeLabel: string | null;
   parentId: string | null;
   parentIndex: number | null;

@@ -496,6 +496,10 @@ export function applyTutor(
       visual: out.visual ?? cur?.visual ?? null,
     });
   }
+  if ((ctx.mode === "focus" || ctx.mode === "next" || ctx.mode === "session") && out.explanation && exists(askOn))
+    s = addCard(s, { kind: "lesson", nodeId: askOn, q: null, a: out.explanation, visual: out.visual });
+
+
 
   if (out.question && ctx.mode !== "start" && ctx.mode !== "plan_subject") {
     const n = s.nodes.find((x) => x.id === askOn);
