@@ -412,6 +412,13 @@ export function applyTutor(
     conceptIds(ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root");
   s = { ...s, freeAnswer: null };
 
+  if (ctx.mode === "answer" && ctx.activeNodeId && exists(ctx.activeNodeId)) {
+    const a = [out.feedback, out.explanation].filter(Boolean).join(" ");
+    s = addCard(s, { kind: "answer", nodeId: ctx.activeNodeId, q: ctx.question ?? null, you: ctx.answer ?? null, a, verdict: out.verdict, visual: out.visual });
+  }
+  if (ctx.mode === "explain" && ctx.activeNodeId && exists(ctx.activeNodeId))
+    s = addCard(s, { kind: "explain", nodeId: ctx.activeNodeId, q: ctx.question ?? null, a: out.explanation ?? "", visual: out.visual });
+
   const fallback = ctx.activeNodeId && exists(ctx.activeNodeId) ? ctx.activeNodeId : "root";
   const target = exists(out.targetNodeId) ? out.targetNodeId! : fallback;
   let askOn = target;
@@ -419,7 +426,13 @@ export function applyTutor(
   switch (out.action) {
     case "propose_branches": {
       const ids: string[] = [];
-      for (const [i, label] of (out.newNodes ?? []).slice(0, 5).entries()) {
+      for (const [i, raw] of (out.newNodes ?? []).slice(0, 6).entries()) {
+        const label = raw.trim();
+        const same = label ? findSameConcept(s, target, label) : null;
+        if (!label || same) {
+          if (same && same.rel !== "ancestor") ids.push(same.id);
+          continue;
+        }
         const [id, s1] = addNode(s, target, label, undefined, { ghost: ctx.mode === "start" }, out.edgeLabels?.[i]);
         s = s1;
         if (id) ids.push(id);
@@ -430,7 +443,9 @@ export function applyTutor(
     case "add_prerequisite": {
       const label = out.newNodes?.[0];
       const t = s.nodes.find((n) => n.id === target);
-      if (label && t) {
+      const same = label ? findSameConcept(s, target, label) : null;
+      if (same && same.rel !== "ancestor") askOn = same.id;
+      if (label && t && !same) {
         const [id, s1] = nextId(s);
         const root = s1.nodes.find((n) => n.kind === "root") ?? t;
         const ang = Math.atan2(t.y - root.y, t.x - root.x) + Math.PI * 0.7;
