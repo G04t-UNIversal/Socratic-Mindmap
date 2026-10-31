@@ -341,11 +341,25 @@ export function applyTutor(
   const exists = (id: string | null | undefined) => !!id && s.nodes.some((n) => n.id === id);
   const conceptIds = (fallbackParent: string) => {
     const ids: string[] = [];
+    const cap = conceptCap(ctx.mode);
+    let added = 0;
     for (const c of (out.concepts ?? []).slice(0, 10)) {
       const viaIdx = c.parentIndex != null ? ids[c.parentIndex] : undefined;
       const parent = viaIdx || (exists(c.parentId) ? c.parentId! : fallbackParent);
-      const label = c.label.trim();
+      let label = c.label.trim();
       if (!label) { ids.push(""); continue; }
+      if (isAnalogy(label)) {
+        // one analogy per branch: refresh it instead of growing a metaphor tree
+        label = normalizeAnalogy(label);
+        const prev = s.nodes.find((n) => n.parentId === parent && isAnalogy(n.label));
+        if (prev) {
+          if (c.detail) s = patchNode(s, prev.id, { label, detail: c.detail });
+          ids.push(prev.id);
+          continue;
+        }
+        const pn = s.nodes.find((n) => n.id === parent);
+        if (pn && isAnalogy(pn.label)) { ids.push(""); continue; } // never branch out of an analogy
+      }
       const same = findSameConcept(s, parent, label);
       if (same) {
         // never a child named like its parent/ancestor/sibling: reuse the existing node
@@ -355,10 +369,13 @@ export function applyTutor(
           if (!linked) s = { ...s, edges: [...s.edges, { id: eid, source: parent, target: same.id, kind: "link", label: c.edgeLabel ?? null }] };
         }
         const node = s.nodes.find((n) => n.id === same.id);
-        if (c.detail && node && !node.detail && node.kind !== "root") s = patchNode(s, same.id, { detail: c.detail });
+        // repeated concept = refined takeaway: update its summary in place
+        if (c.detail && node && node.kind !== "root") s = patchNode(s, same.id, { detail: c.detail });
         ids.push(same.id);
         continue;
       }
+      if (added >= cap) { ids.push(""); continue; }
+      added++;
       const [id, s1] = addNode(s, parent, label, undefined, { detail: c.detail ?? null }, c.edgeLabel);
       s = id ? patchNode(s1, parent, { collapsed: false, ghost: false }) : s1;
       ids.push(id);
