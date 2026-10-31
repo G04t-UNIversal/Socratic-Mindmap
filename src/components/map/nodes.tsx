@@ -125,6 +125,7 @@ export const ConceptNode = memo(function ConceptNode({ data, selected }: NodePro
           "relative rounded-[1.4rem] text-center leading-snug transition-[opacity,box-shadow,border-color] duration-300",
           node.kind !== "root" && "text-foreground",
           sizes[node.kind],
+          node.detail && node.kind !== "root" && "max-w-[230px] rounded-2xl",
           asking && "ring-4 ring-primary/40",
           statusRing[node.status],
           node.ghost && "border-dashed opacity-55",
@@ -148,7 +149,12 @@ export const ConceptNode = memo(function ConceptNode({ data, selected }: NodePro
             className="nodrag w-40 resize-none bg-transparent text-center outline-none"
           />
         ) : (
-          <span className={cn(isAnswer && "line-clamp-3")}>{isAnswer ? `“${node.label}”` : node.label}</span>
+          <>
+            <span className={cn(isAnswer && "line-clamp-3")}>{isAnswer ? `“${node.label}”` : node.label}</span>
+            {node.detail && node.kind !== "root" && (
+              <span className="mt-0.5 block text-[11px] font-normal leading-snug text-muted-foreground">{node.detail}</span>
+            )}
+          </>
         )}
         {node.kind !== "root" && (
           <span className={cn("absolute -left-1 -top-1 h-2.5 w-2.5 rounded-full ring-2 ring-background", statusDot[node.status])} />
@@ -211,10 +217,11 @@ export function OrganicEdge({ id, source, target, data }: EdgeProps) {
       id={id}
       path={path}
       style={{
-        stroke: kind === "prereq" ? "var(--primary)" : "var(--sage)",
-        strokeWidth: 1.6,
-        strokeDasharray: kind === "prereq" ? "2 5" : "7 6",
+        stroke: kind === "prereq" ? "var(--primary)" : kind === "note" ? "var(--muted-foreground)" : "var(--sage)",
+        strokeWidth: kind === "note" ? 1.2 : 1.6,
+        strokeDasharray: kind === "prereq" ? "2 5" : kind === "note" ? "1 5" : "7 6",
         strokeLinecap: "round",
+        opacity: kind === "note" ? 0.7 : 1,
       }}
     />
     <EdgeText s={s} t={t} cx={cx} cy={cy} label={label} />
