@@ -174,6 +174,6 @@ describe("keeping the map essential", () => {
   it("new sibling cards don't land on top of each other", () => {
     const s = applyTutor(base(), out({ concepts: [c("P"), c("Q"), c("R")] }), { mode: "ask", activeNodeId: "n1" });
     const [a, b2, d] = s.nodes.filter((n) => n.parentId === "n1");
-    for (const [p, q] of [[a!, b2!], [a!, d!], [b2!, d!]]) expect(Math.abs(p.x - q.x) > 200 || Math.abs(p.y - q.y) > 100).toBe(true);
+    for (const [p, q] of [[a!, b2!], [a!, d!], [b2!, d!]] as const) expect(Math.abs(p.x - q.x) > 200 || Math.abs(p.y - q.y) > 100).toBe(true);
   });
 });
